@@ -8,7 +8,7 @@ from typing import Any
 
 from webminisearch._net import USER_AGENT, HttpError, Throttle, get, get_json
 from webminisearch.config import SearchConfig
-from webminisearch.models import SearchHit
+from webminisearch.models import AiAnswer, SearchHit
 
 SNIPPET_MAX_CHARS = 500
 _INLINE_TAG_RE = re.compile(r"</?(?:span|b|i|em|strong|sup|sub|a|mark|u)(?:\s[^>]*)?>", re.IGNORECASE)
@@ -109,9 +109,13 @@ class Source(ABC):
         kind: ``web``, ``encyclopedia`` or ``academic``.
         description: One-line description.
         upstream: Where the results actually come from.
-        key_field: :class:`SearchConfig` field holding an optional API key.
+        key_field: :class:`SearchConfig` field holding the source's API key.
+        key_required: Whether the source cannot work without that key.
         min_interval: Seconds between requests the source asks for.
         min_retries: Retries the source asks for, whatever ``max_retries`` says.
+        keeps_all_results: Keep every hit even beyond ``max_results``, for
+            sources whose hits are already paid for in full.
+        default_weight: Fusion weight when ``source_weights`` does not set one.
         throttle: Spacing and serialisation of the requests to this source.
     """
 
@@ -120,8 +124,11 @@ class Source(ABC):
     description: str
     upstream: str
     key_field: str | None = None
+    key_required: bool = False
     min_interval: float = 0.0
     min_retries: int = 0
+    keeps_all_results: bool = False
+    default_weight: float = 1.0
 
     def __init__(self) -> None:
         self.throttle = Throttle(self.min_interval)
@@ -146,6 +153,21 @@ class Source(ABC):
         Raises:
             SourceError: When the source refuses or fails the request.
         """
+
+    def search_with_answer(
+        self, query: str, max_results: int, config: SearchConfig
+    ) -> tuple[list[SearchHit], AiAnswer | None]:
+        """Run one query, also returning a written answer when the source produces one.
+
+        Args:
+            query: The query text.
+            max_results: Maximum number of hits to return.
+            config: Search settings, API keys included.
+
+        Returns:
+            The hits as :meth:`search` returns them, and the answer or ``None``.
+        """
+        return self.search(query, max_results, config), None
 
     def retries(self, config: SearchConfig) -> int:
         """Return the retries to use: the configured ones, but never fewer than the source requires."""

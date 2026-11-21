@@ -23,6 +23,7 @@ SAFESEARCH_LEVELS: tuple[str, ...] = ("on", "moderate", "off")
 SECRET_ENV_VARS: dict[str, str] = {
     "semantic_scholar_api_key": "SEMANTIC_SCHOLAR_API_KEY",
     "openalex_api_key": "OPENALEX_API_KEY",
+    "google_api_key": "GOOGLE_API_KEY",
 }
 """Credential fields of :class:`SearchConfig` and the environment variable that overrides each."""
 
@@ -101,8 +102,12 @@ class SearchConfig:
         region: Region code for the web engines, such as ``us-en`` or ``it-it``.
         safesearch: Web engine safe search: ``on``, ``moderate`` or ``off``.
         wikipedia_language: Wikipedia language edition, such as ``en`` or ``it``.
+        google_ai_model: Gemini model used by the ``google_ai`` source.
+        google_ai_timeout: Seconds allowed for one Gemini call, searches included.
         semantic_scholar_api_key: Semantic Scholar key (from secrets only).
         openalex_api_key: OpenAlex key (from secrets only).
+        google_api_key: Google AI key (from secrets only). Shown for its state;
+            the AI client resolves the key it sends on its own.
     """
 
     default_sources: list[str] = field(
@@ -117,8 +122,11 @@ class SearchConfig:
     region: str = "us-en"
     safesearch: str = "moderate"
     wikipedia_language: str = "en"
+    google_ai_model: str = "gemini-3.5-flash"
+    google_ai_timeout: int = 60
     semantic_scholar_api_key: str | None = None
     openalex_api_key: str | None = None
+    google_api_key: str | None = None
 
     @classmethod
     def load(
@@ -181,6 +189,10 @@ class SearchConfig:
             raise ValueError(f"rrf_k must be zero or positive, got {self.rrf_k}")
         if self.timeout <= 0:
             raise ValueError(f"timeout must be positive, got {self.timeout}")
+        if not self.google_ai_model.strip():
+            raise ValueError("google_ai_model must not be empty")
+        if self.google_ai_timeout <= 0:
+            raise ValueError(f"google_ai_timeout must be positive, got {self.google_ai_timeout}")
         if self.max_retries < 0:
             raise ValueError(f"max_retries must be zero or positive, got {self.max_retries}")
         if self.max_workers < 1:

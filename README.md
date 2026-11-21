@@ -25,8 +25,11 @@ The same document found by several sources is merged into one result, matched by
 | `openalex` | academic | OpenAlex API | Small anonymous allowance; a free key raises it |
 | `crossref` | academic | Crossref REST API | One request per second |
 | `europe_pmc` | academic | Europe PMC REST API | Life sciences |
+| `google_ai` | ai | Gemini with Google Search grounding | Google API key required; **every query is a billed model call**. Weighs 2 by default; keeps every cited page; also writes an answer |
 
-Groups can be used wherever a source name is accepted: `web`, `academic` and `all`. Unavailable members of a group are skipped.
+Groups can be used wherever a source name is accepted: `web`, `academic`, `ai` and `all`. Unavailable members of a group are skipped. `all` includes `google_ai`, so it is billed too; no default source is.
+
+`google_ai` asks Gemini to search the web for each query. The pages its answer cites become its ranked list, in order of first citation; Google reports them as redirect links, which are resolved (one HEAD request each, the pages themselves are not fetched) so that they merge with the other sources. Pages known only from Google AI are titled with their domain. Gemini's answer is added to the report under **AI answers**, with the searches it ran; the GUI shows it next to Google's search suggestions, which Google's terms require to be displayed with a grounded answer, and the JSON report carries their HTML.
 
 DuckDuckGo is read from its HTML results page with a plain GET; the other web engines are scraped through the [`ddgs`](https://pypi.org/project/ddgs/) engine adapters. They need no API key but can refuse automated traffic: an engine may answer with a captcha or a rate limit, depending on your network and on how often you search. Such a request is reported as a failure, and the other lists are still ranked.
 
@@ -59,7 +62,9 @@ This makes the `webminisearch` command available inside the virtual environment.
     "max_workers": 8,
     "region": "us-en",
     "safesearch": "moderate",
-    "wikipedia_language": "en"
+    "wikipedia_language": "en",
+    "google_ai_model": "gemini-3.5-flash",
+    "google_ai_timeout": 60
 }
 ```
 
@@ -73,13 +78,15 @@ This makes the `webminisearch` command available inside the virtual environment.
 | `max_workers` | Requests run in parallel |
 | `region`, `safesearch` | Passed to the web engines (`region` as `us-en`, `it-it`, ...; `safesearch` as `on`, `moderate`, `off`) |
 | `wikipedia_language` | Wikipedia edition, such as `en` or `it` |
+| `google_ai_model`, `google_ai_timeout` | Gemini model used by `google_ai`, and the seconds allowed for one call, searches included |
 
 API keys go in `secrets.json` at the project root (never committed; start from `secrets.json.example`), or in environment variables, which take precedence:
 
 ```json
 {
     "semantic_scholar_api_key": "your-semantic-scholar-api-key-here",
-    "openalex_api_key": "your-openalex-api-key-here"
+    "openalex_api_key": "your-openalex-api-key-here",
+    "google_api_key": "your-google-api-key-here"
 }
 ```
 
@@ -87,8 +94,9 @@ API keys go in `secrets.json` at the project root (never committed; start from `
 |---|---|
 | `semantic_scholar_api_key` | `SEMANTIC_SCHOLAR_API_KEY` |
 | `openalex_api_key` | `OPENALEX_API_KEY` |
+| `google_api_key` | `GOOGLE_API_KEY` |
 
-Both keys are optional. A value still holding the template placeholder is ignored with a warning. Both files are looked up in the current working directory first, then at the project root. Saving from the GUI never writes the keys into `config.json`.
+The Semantic Scholar and OpenAlex keys are optional; the Google key is needed only by `google_ai`. A value still holding the template placeholder is ignored with a warning. The Google key is read by the AI client itself, from `GOOGLE_API_KEY` or from `secrets.json` in the **current working directory**: run the tool from the project folder, give the MCP server that folder as its working directory, or set the environment variable. Both files are looked up in the current working directory first, then at the project root. Saving from the GUI never writes the keys into `config.json`.
 
 ## Usage
 
@@ -140,7 +148,7 @@ The Markdown report opens with a ranking table, followed by the details of each 
 | `webminisearch_search(queries, sources=None, max_results=None, output_format="markdown")` | Run the queries and return the ranked report (`markdown` or `json`) |
 | `webminisearch_list_sources()` | List sources, groups, availability and API key state |
 
-A search where every source fails is reported as a tool error.
+A search where every source fails is reported as a tool error. The Markdown report includes the AI answers when `google_ai` is searched.
 
 ### Library
 
@@ -174,7 +182,7 @@ Describes every source: kind, where its results come from, availability, API key
 `render_markdown(report) -> str`, `SearchReport.to_json() -> str`
 Render a report as Markdown or JSON.
 
-`SearchReport` holds `queries`, `sources`, `results` (a list of `RankedResult`), `failures` (a list of `SourceFailure`), `lists_total`, `lists_ok`, `rrf_k` and `max_results`. Each `RankedResult` has `global_rank`, `score`, `title`, `url`, `snippet`, `appearances`, `sources`, `per_query` (a list of `QueryRanking`: `query`, `fused_rank`, `score`, `source_ranks`) and, when known, `doi`, `arxiv_id`, `authors`, `year`, `venue`, `citation_count`.
+`SearchReport` holds `queries`, `sources`, `results` (a list of `RankedResult`), `failures` (a list of `SourceFailure`), `answers` (a list of `AiAnswer`: `query`, `source`, `text`, `search_queries`, `search_suggestions`), `lists_total`, `lists_ok`, `rrf_k` and `max_results`. Each `RankedResult` has `global_rank`, `score`, `title`, `url`, `snippet`, `appearances`, `sources`, `per_query` (a list of `QueryRanking`: `query`, `fused_rank`, `score`, `source_ranks`) and, when known, `doi`, `arxiv_id`, `authors`, `year`, `venue`, `citation_count`.
 
 ### GUI
 
@@ -182,7 +190,7 @@ Render a report as Markdown or JSON.
 webminisearch gui
 ```
 
-The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights and the network and region options in two expanders. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, the failed requests, and buttons to download the report as JSON or Markdown.
+The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown.
 
 ### Windows Integration
 
@@ -196,7 +204,7 @@ Each (query, source) pair produces a ranked list. A result's score is the sum, o
 weight(source) / (k + rank)
 ```
 
-This is Reciprocal Rank Fusion. It rewards agreement: with the default `k = 60`, a result placed second by three engines (3 / 62 = 0.048) outranks one placed first by a single engine (1 / 61 = 0.016). A larger `k` strengthens this; a smaller one gives top positions more weight. Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
+This is Reciprocal Rank Fusion. It rewards agreement: with the default `k = 60`, a result placed second by three engines (3 / 62 = 0.048) outranks one placed first by a single engine (1 / 61 = 0.016). A larger `k` strengthens this; a smaller one gives top positions more weight. Each source weighs 1 except `google_ai`, which weighs 2; `source_weights` overrides either. Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
 
 Engines that resell the same index count as separate lists: DuckDuckGo serves Bing results, Startpage serves Google's. If a release of `ddgs` re-enables `bing` or `google`, select only one of each pair, or lower its weight, so that the same index does not count twice.
 
@@ -211,6 +219,8 @@ The suite runs offline against recorded responses in `tests/Input/`. Live search
 ```powershell
 $env:WEBMINISEARCH_LIVE = "1"; python -m unittest discover -s tests -p "test_live.py"
 ```
+
+`WEBMINISEARCH_LIVE_AI=1` adds one billed Gemini search to the live tests.
 
 ## License
 

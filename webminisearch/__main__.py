@@ -138,6 +138,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     """Parse arguments and dispatch to the subcommand handler."""
+    from webminisearch.ai_client import prepare_ai_process
+
+    prepare_ai_process()
     args = build_parser().parse_args()
     args.func(args)
 

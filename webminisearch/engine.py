@@ -4,6 +4,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
+from webminisearch.ai_client import apply_to_client
 from webminisearch.config import SearchConfig
 from webminisearch.fusion import ResultList, fuse
 from webminisearch.logger import log_action, log_success, log_warning
@@ -36,12 +37,13 @@ def normalize_queries(queries: str | list[str]) -> list[str]:
 
 def _run(source: Source, query: str, max_results: int, config: SearchConfig) -> ResultList:
     with source.throttle:
-        raw = source.search(query, max_results, config)
+        raw, answer = source.search_with_answer(query, max_results, config)
+    kept = raw if source.keeps_all_results else raw[:max_results]
     hits = [
         replace(hit, source=source.name, query=query, rank=position)
-        for position, hit in enumerate(raw[:max_results], start=1)
+        for position, hit in enumerate(kept, start=1)
     ]
-    return ResultList(query=query, source=source.name, hits=hits)
+    return ResultList(query=query, source=source.name, hits=hits, answer=answer)
 
 
 def _describe(exc: Exception) -> str:
@@ -81,7 +83,12 @@ def search(
 
     for source in selected:
         if source.key_field and not getattr(config, source.key_field):
-            log_warning(f"{source.name}: no API key set, using the public rate limit")
+            if source.key_required:
+                log_warning(f"{source.name}: no API key found, its requests will fail")
+            else:
+                log_warning(f"{source.name}: no API key set, using the public rate limit")
+    if any(source.kind == "ai" for source in selected):
+        apply_to_client(config)
 
     jobs = [(query, source) for query in query_list for source in selected]
     log_action(f"Searching {len(query_list)} quer{'y' if len(query_list) == 1 else 'ies'} "
@@ -103,7 +110,8 @@ def search(
         raise SearchError(f"Every source failed. {details}")
 
     source_names = [s.name for s in selected]
-    results = fuse(lists, query_list, source_names, config.rrf_k, config.source_weights)
+    weights = {s.name: config.source_weights.get(s.name, s.default_weight) for s in selected}
+    results = fuse(lists, query_list, source_names, config.rrf_k, weights)
     log_success(f"{len(results)} results from {len(lists)}/{len(jobs)} lists")
     return SearchReport(
         queries=query_list,
@@ -114,4 +122,5 @@ def search(
         lists_ok=len(lists),
         rrf_k=config.rrf_k,
         max_results=config.max_results,
+        answers=[result_list.answer for result_list in lists if result_list.answer is not None],
     )

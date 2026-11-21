@@ -97,6 +97,26 @@ class RankedResult:
 
 
 @dataclass
+class AiAnswer:
+    """The answer an AI source wrote for a query, grounded on its searches.
+
+    Attributes:
+        query: The query.
+        source: The AI source name.
+        text: The answer.
+        search_queries: The searches the model ran.
+        search_suggestions: HTML the search provider requires to be shown next
+            to the answer (Google's search suggestions), when it sent any.
+    """
+
+    query: str
+    source: str
+    text: str
+    search_queries: list[str] = field(default_factory=list)
+    search_suggestions: str | None = None
+
+
+@dataclass
 class SourceFailure:
     """A (query, source) request that produced no list.
 
@@ -117,7 +137,7 @@ class SourceInfo:
 
     Attributes:
         name: Source name, as passed to a search.
-        kind: ``web``, ``encyclopedia`` or ``academic``.
+        kind: ``web``, ``encyclopedia``, ``academic`` or ``ai``.
         description: What the source searches.
         upstream: Where the results really come from, for web engines that
             resell another index (for example DuckDuckGo serves Bing results).
@@ -146,6 +166,7 @@ class SearchReport:
         lists_ok: Number of requests that returned a list (possibly empty).
         rrf_k: Fusion constant used.
         max_results: Results requested per list.
+        answers: Answers written by AI sources, one per (query, AI source).
     """
 
     queries: list[str]
@@ -156,6 +177,7 @@ class SearchReport:
     lists_ok: int
     rrf_k: int
     max_results: int
+    answers: list[AiAnswer] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         """Return the report as plain JSON-serialisable data."""

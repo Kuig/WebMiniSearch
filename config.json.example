@@ -8,5 +8,7 @@
     "max_workers": 8,
     "region": "us-en",
     "safesearch": "moderate",
-    "wikipedia_language": "en"
+    "wikipedia_language": "en",
+    "google_ai_model": "gemini-3.5-flash",
+    "google_ai_timeout": 60
 }

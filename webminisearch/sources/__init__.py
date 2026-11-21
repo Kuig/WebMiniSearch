@@ -8,6 +8,7 @@ from webminisearch.sources.base import Source, SourceError
 from webminisearch.sources.crossref import CrossrefSource
 from webminisearch.sources.duckduckgo import DuckDuckGoSource
 from webminisearch.sources.europe_pmc import EuropePmcSource
+from webminisearch.sources.google_ai import GoogleAiSource
 from webminisearch.sources.openalex import OpenAlexSource
 from webminisearch.sources.semantic_scholar import SemanticScholarSource
 from webminisearch.sources.web import WEB_ENGINES, WebEngineSource
@@ -24,6 +25,7 @@ SOURCES: dict[str, Source] = {
         OpenAlexSource(),
         CrossrefSource(),
         EuropePmcSource(),
+        GoogleAiSource(),
     ]
 }
 """Every source by name. Instances are shared so their throttles apply process-wide."""
@@ -31,6 +33,7 @@ SOURCES: dict[str, Source] = {
 GROUPS: dict[str, list[str]] = {
     "web": [name for name, s in SOURCES.items() if s.kind == "web"],
     "academic": [name for name, s in SOURCES.items() if s.kind == "academic"],
+    "ai": [name for name, s in SOURCES.items() if s.kind == "ai"],
     "all": list(SOURCES),
 }
 """Group names usable wherever a source name is accepted; unavailable members are skipped."""
@@ -85,7 +88,12 @@ def list_sources(config: SearchConfig | None = None) -> list[SourceInfo]:
         if reason:
             note = reason
         elif source.key_field:
-            note = "API key set" if getattr(config, source.key_field) else "no API key: optional, lower limits"
+            if getattr(config, source.key_field):
+                note = "API key set"
+            elif source.key_required:
+                note = "API key required, not found"
+            else:
+                note = "no API key: optional, lower limits"
         else:
             note = ""
         infos.append(SourceInfo(

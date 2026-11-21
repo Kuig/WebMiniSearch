@@ -9,10 +9,11 @@ top positions more weight.
 """
 from __future__ import annotations
 
+import urllib.parse
 from dataclasses import dataclass, field
 
 from webminisearch.identity import hit_identifiers
-from webminisearch.models import QueryRanking, RankedResult, SearchHit
+from webminisearch.models import AiAnswer, QueryRanking, RankedResult, SearchHit
 
 _KEY_PRIORITY = ("doi:", "arxiv:", "url:")
 
@@ -25,11 +26,13 @@ class ResultList:
         query: The query.
         source: The source name.
         hits: Hits in source order, ranks starting at 1.
+        answer: The written answer, for AI sources.
     """
 
     query: str
     source: str
     hits: list[SearchHit] = field(default_factory=list)
+    answer: AiAnswer | None = None
 
 
 class _UnionFind:
@@ -85,6 +88,11 @@ def _canonical_key(occurrences: list[tuple[int, SearchHit]]) -> str:
     return min(ids)
 
 
+def _domain(url: str) -> str:
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return host.removeprefix("www.") or url
+
+
 def _first(values: list) -> object:
     return next((v for v in values if v), None)
 
@@ -125,7 +133,7 @@ def _merge(
         key=key,
         global_rank=0,
         score=total,
-        title=_first([h.title for h in hits]) or best.url,
+        title=_first([h.title for h in hits]) or _domain(best.url),
         url=best.url,
         snippet=best.snippet or (max(snippets, key=len) if snippets else ""),
         appearances=len(occurrences),

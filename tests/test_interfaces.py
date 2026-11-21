@@ -12,7 +12,7 @@ from _support import OUTPUT_DIR, ROOT, setUpModule, tearDownModule  # noqa: F401
 from webminisearch.__main__ import build_parser
 from webminisearch.config import SearchConfig
 from webminisearch.engine import SearchError
-from webminisearch.models import QueryRanking, RankedResult, SearchReport, SourceFailure, SourceInfo
+from webminisearch.models import AiAnswer, QueryRanking, RankedResult, SearchReport, SourceFailure, SourceInfo
 from webminisearch.render import format_ranks, render_markdown, render_sources
 
 
@@ -221,6 +221,34 @@ class GuiTest(_OfflineConfig):
         self.assertFalse(at.exception)
         self.assertIn("wikipedia_language", at.error[0].value)
         self.assertFalse(target.exists())
+
+    def test_ai_answers_tab(self) -> None:
+        report = sample_report()
+        report.answers = [AiAnswer("q one", "google_ai", "The **answer**.", ["q one"], "<b>chips</b>")]
+        with patch("webminisearch.engine.search", return_value=report):
+            at = self._app().run()
+            at.text_area(key="queries").set_value("q one")
+            at.button(key="search").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual([t.label for t in at.tabs][-1], "AI answers")
+        self.assertIn("The **answer**.", [m.value for m in at.markdown])
+        self.assertEqual(at.html[0].value, "<b>chips</b>")
+
+    def test_google_settings_and_default_weight_on_save(self) -> None:
+        target = OUTPUT_DIR / "gui_google" / "config.json"
+        shutil.rmtree(target.parent, ignore_errors=True)
+        with patch("webminisearch.config.config_path", return_value=target):
+            at = self._app().run()
+            self.assertEqual(at.number_input(key="weight_google_ai").value, 2.0)
+            at.text_input(key="google_ai_model").set_value("gemini-x")
+            at.number_input(key="google_ai_timeout").set_value(90)
+            at.button(key="save_settings").click().run()
+            saved = json.loads(target.read_text(encoding="utf-8"))
+            self.assertEqual((saved["google_ai_model"], saved["google_ai_timeout"]), ("gemini-x", 90))
+            self.assertEqual(saved["source_weights"], {})
+            at.number_input(key="weight_google_ai").set_value(1.0)
+            at.button(key="save_settings").click().run()
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["source_weights"], {"google_ai": 1.0})
 
     def test_empty_query_is_rejected_without_searching(self) -> None:
         with patch("webminisearch.engine.search") as fake:

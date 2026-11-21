@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from _support import setUpModule, tearDownModule  # noqa: F401
 
-from webminisearch.config import SearchConfig, load_secrets
+from webminisearch.config import SECRET_ENV_VARS, SearchConfig, load_secrets
 
 
 class ConfigTest(unittest.TestCase):
@@ -20,7 +20,7 @@ class ConfigTest(unittest.TestCase):
         env = patch.dict(os.environ, {}, clear=False)
         env.start()
         self.addCleanup(env.stop)
-        for var in ("SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY"):
+        for var in SECRET_ENV_VARS.values():
             os.environ.pop(var, None)
 
     def _write(self, name: str, data: dict) -> Path:
@@ -52,7 +52,7 @@ class ConfigTest(unittest.TestCase):
         example = Path(__file__).resolve().parent.parent / "secrets.json.example"
         with patch("webminisearch.config.log_warning") as warn:
             self.assertEqual(load_secrets(example), {})
-        self.assertEqual(warn.call_count, 2)
+        self.assertEqual(warn.call_count, len(SECRET_ENV_VARS))
 
     def test_non_object_file_is_an_error(self) -> None:
         path = self.tmp / "config.json"

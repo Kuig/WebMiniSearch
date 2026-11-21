@@ -175,3 +175,36 @@ class Throttle:
         if self.min_interval > 0:
             self._last = time.monotonic()
             self._lock.release()
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+def resolve_redirect(url: str, timeout: float = 10) -> str:
+    """Return where a redirect link points, without following it.
+
+    Sends one HEAD request and reads its ``Location`` header, so the target
+    page itself is never downloaded.
+
+    Args:
+        url: A redirect link.
+        timeout: Socket timeout in seconds.
+
+    Returns:
+        The target URL, or ``url`` itself when the request fails or does not redirect.
+    """
+    opener = urllib.request.build_opener(
+        _NoRedirect(), urllib.request.HTTPSHandler(context=ssl_context())
+    )
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+    try:
+        with opener.open(request, timeout=timeout):
+            return url
+    except urllib.error.HTTPError as exc:
+        with exc:
+            location = exc.headers.get("Location") if 300 <= exc.code < 400 else None
+        return urllib.parse.urljoin(url, location) if location else url
+    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+        return url

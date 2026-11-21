@@ -7,12 +7,14 @@ import pandas as pd
 import streamlit as st
 
 from webminisearch import engine, logger
+from webminisearch.ai_client import prepare_ai_process
 from webminisearch.config import SAFESEARCH_LEVELS, SearchConfig, config_path
 from webminisearch.models import SearchReport, SourceInfo
 from webminisearch.render import format_ranks, render_markdown
-from webminisearch.sources import list_sources, resolve_sources
+from webminisearch.sources import SOURCES, list_sources, resolve_sources
 
 logger.set_backend("streamlit")
+prepare_ai_process()
 st.set_page_config(page_title="WebMiniSearch", page_icon=":material/travel_explore:", layout="wide")
 
 
@@ -25,15 +27,15 @@ def _default_sources(config: SearchConfig, available: list[str]) -> list[str]:
 
 
 _SETTING_FIELDS = ("max_results", "rrf_k", "timeout", "max_retries", "max_workers",
-                   "region", "safesearch", "wikipedia_language")
+                   "region", "safesearch", "wikipedia_language", "google_ai_model", "google_ai_timeout")
 """Settings edited by one sidebar widget each, under a session-state key of the same name."""
 
 
 def _sidebar_config(base: SearchConfig, available: list[str]) -> SearchConfig:
     """Build the configuration the sidebar describes, used both to search and to save.
 
-    Weights equal to 1.0 are left out, and weights of sources not available
-    here are kept from the loaded configuration.
+    A weight equal to its source's default is left out, and weights of sources
+    not available here are kept from the loaded configuration.
     """
     weights = dict(base.source_weights)
     for name in available:
@@ -41,7 +43,10 @@ def _sidebar_config(base: SearchConfig, available: list[str]) -> SearchConfig:
     return replace(
         base,
         default_sources=list(st.session_state.sources),
-        source_weights={name: w for name, w in weights.items() if w != 1.0},
+        source_weights={
+            name: w for name, w in weights.items()
+            if name not in SOURCES or w != SOURCES[name].default_weight
+        },
         **{name: st.session_state[name] for name in _SETTING_FIELDS},
     )
 
@@ -106,7 +111,7 @@ st.session_state.setdefault("sources", _default_sources(config, available))
 for field_name in _SETTING_FIELDS:
     st.session_state.setdefault(field_name, getattr(config, field_name))
 for name in available:
-    st.session_state.setdefault(f"weight_{name}", float(config.source_weights.get(name, 1.0)))
+    st.session_state.setdefault(f"weight_{name}", float(config.source_weights.get(name, SOURCES[name].default_weight)))
 
 with st.sidebar:
     st.header("Settings")
@@ -131,6 +136,10 @@ with st.sidebar:
         st.text_input("Region", key="region", help="Web engine region, such as us-en, uk-en or it-it.")
         st.segmented_control("Safe search", options=list(SAFESEARCH_LEVELS), required=True, key="safesearch")
         st.text_input("Wikipedia language", key="wikipedia_language", help="Language edition, such as en or it.")
+    with st.expander("Google AI"):
+        st.text_input("Gemini model", key="google_ai_model",
+                      help="Model used by the google_ai source; every query is a billed call.")
+        st.number_input("Gemini timeout (seconds)", min_value=1, max_value=600, key="google_ai_timeout")
     if st.button("Save settings", icon=":material/save:", key="save_settings", width="stretch"):
         try:
             to_save = _sidebar_config(config, available)
@@ -183,6 +192,8 @@ if report is not None:
                            mime="text/markdown", icon=":material/download:", on_click="ignore")
 
     labels = ["Global ranking", *(f"q{i}: {q}" for i, q in enumerate(report.queries, start=1))]
+    if report.answers:
+        labels.append("AI answers")
     tabs = st.tabs(labels)
     with tabs[0]:
         if report.results:
@@ -202,7 +213,19 @@ if report is not None:
                     st.caption(f"Score {r.score:.4f} · {format_ranks(r, report.queries)}")
         else:
             st.info("No results.")
-    for tab, query in zip(tabs[1:], report.queries):
+    if report.answers:
+        with tabs[-1]:
+            numbers = {q: i for i, q in enumerate(report.queries, start=1)}
+            for answer in report.answers:
+                with st.container(border=True):
+                    st.subheader(f"q{numbers.get(answer.query, '?')}: {answer.query}")
+                    st.caption(answer.source)
+                    st.markdown(answer.text or "_No answer text._")
+                    if answer.search_suggestions:
+                        st.html(answer.search_suggestions)
+                    elif answer.search_queries:
+                        st.caption("Searched for: " + ", ".join(answer.search_queries))
+    for tab, query in zip(tabs[1:1 + len(report.queries)], report.queries):
         with tab:
             table = _query_table(report, query)
             if table.empty:

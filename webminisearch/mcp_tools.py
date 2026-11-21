@@ -42,7 +42,9 @@ def register_tools(mcp: object) -> None:
         Args:
             queries: One or more search queries.
             sources: Source or group names, such as 'duckduckgo', 'wikipedia', 'arxiv',
-                'web', 'academic' or 'all' (default: the configured default sources).
+                'google_ai', 'web', 'academic', 'ai' or 'all' (default: the configured
+                default sources). 'google_ai' (also in 'ai' and 'all') is a billed Gemini
+                call per query that also writes an answer, included in the report.
                 Call webminisearch_list_sources for the full list.
             max_results: Results requested from each source for each query, 1 to 100
                 (default: the configured value, normally 10).

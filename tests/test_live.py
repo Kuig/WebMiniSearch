@@ -41,5 +41,23 @@ class LiveTest(unittest.TestCase):
         self.assertTrue(report.results)
 
 
+LIVE_AI = os.environ.get("WEBMINISEARCH_LIVE_AI") == "1"
+
+
+@unittest.skipUnless(LIVE_AI, "set WEBMINISEARCH_LIVE_AI=1 to run one billed Gemini search")
+class LiveAiTest(unittest.TestCase):
+    def test_google_ai_answers_with_resolved_sources(self) -> None:
+        from webminisearch.ai_client import apply_to_client, prepare_ai_process
+        from webminisearch.sources.google_ai import REDIRECT_HOST
+
+        prepare_ai_process()
+        config = SearchConfig.load()
+        apply_to_client(config)
+        hits, answer = SOURCES["google_ai"].search_with_answer("retrieval augmented generation", 5, config)
+        self.assertTrue(answer.text)
+        self.assertTrue(hits)
+        self.assertTrue(all(REDIRECT_HOST not in h.url for h in hits), [h.url for h in hits])
+
+
 if __name__ == "__main__":
     unittest.main()

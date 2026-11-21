@@ -1,7 +1,9 @@
 """Markdown rendering of a search report and of the source list."""
 from __future__ import annotations
 
-from webminisearch.models import RankedResult, SearchReport, SourceInfo
+import urllib.parse
+
+from webminisearch.models import AiAnswer, RankedResult, SearchReport, SourceInfo
 
 _DETAIL_SNIPPET_CHARS = 300
 
@@ -42,8 +44,20 @@ def _metadata(result: RankedResult) -> str:
     return " · ".join(parts)
 
 
+def _answer_lines(answer: AiAnswer, label: str) -> list[str]:
+    # Quoted, so headings and rules in the model's Markdown stay inside the answer.
+    quoted = [f"> {line}".rstrip() for line in (answer.text or "(no answer text)").splitlines()]
+    lines = [f"### {label} `{answer.query}` ({answer.source})", "", *quoted, ""]
+    if answer.search_queries:
+        links = ", ".join(
+            f"[{q}](<https://www.google.com/search?q={urllib.parse.quote_plus(q)}>)" for q in answer.search_queries
+        )
+        lines += [f"Searched for: {links}", ""]
+    return lines
+
+
 def render_markdown(report: SearchReport) -> str:
-    """Render a report as Markdown: a ranking table, details, then failures.
+    """Render a report as Markdown: a ranking table, details, AI answers, then failures.
 
     Args:
         report: The search report.
@@ -79,6 +93,12 @@ def render_markdown(report: SearchReport) -> str:
                 snippet = r.snippet if len(r.snippet) <= _DETAIL_SNIPPET_CHARS else r.snippet[:_DETAIL_SNIPPET_CHARS - 1] + "…"
                 lines.append(snippet)
             lines.append("")
+
+    if report.answers:
+        labels = {query: f"q{i}" for i, query in enumerate(report.queries, start=1)}
+        lines += ["## AI answers", ""]
+        for answer in report.answers:
+            lines += _answer_lines(answer, labels.get(answer.query, ""))
 
     if report.failures:
         lines += ["## Failures", ""]
