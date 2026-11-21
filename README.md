@@ -1,0 +1,217 @@
+# WebMiniSearch
+
+## Overview
+
+WebMiniSearch sends one or more queries to several search sources and merges what comes back into a single ranking. It only searches: it returns titles, links and snippets, and leaves fetching the pages to other tools.
+
+For every result it reports:
+
+- its rank in each source's list, for each query;
+- its fused rank for each query;
+- a **global rank** over every query and source, computed with Reciprocal Rank Fusion (see [Ranking](#ranking)).
+
+The same document found by several sources is merged into one result, matched by DOI, arXiv identifier or normalised URL. Scholarly results also carry their citation count (the highest any source reports), shown for reference and not used in the ranking.
+
+| Source | Kind | Access | Notes |
+|---|---|---|---|
+| `duckduckgo` | web | scraped HTML page | Serves Bing results; one page, about 10 results per query |
+| `brave` | web | scraped | Own index |
+| `mojeek` | web | scraped | Own index |
+| `startpage` | web | scraped | Serves Google results |
+| `bing`, `google`, `yandex` | web | scraped | Listed, but disabled in the current `ddgs` release (Bing, tried directly, returns empty or off-topic pages) |
+| `wikipedia` | encyclopedia | MediaWiki API | Language set by `wikipedia_language` |
+| `arxiv` | academic | arXiv API | 3 s between requests |
+| `semantic_scholar` | academic | Academic Graph API | API key recommended: anonymous requests are often refused. 1 request per second, retried with backoff |
+| `openalex` | academic | OpenAlex API | Small anonymous allowance; a free key raises it |
+| `crossref` | academic | Crossref REST API | One request per second |
+| `europe_pmc` | academic | Europe PMC REST API | Life sciences |
+
+Groups can be used wherever a source name is accepted: `web`, `academic` and `all`. Unavailable members of a group are skipped.
+
+DuckDuckGo is read from its HTML results page with a plain GET; the other web engines are scraped through the [`ddgs`](https://pypi.org/project/ddgs/) engine adapters. They need no API key but can refuse automated traffic: an engine may answer with a captcha or a rate limit, depending on your network and on how often you search. Such a request is reported as a failure, and the other lists are still ranked.
+
+## Installation
+
+Requires Python 3.10 or later.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements_dev.txt     # editable install for development
+# or
+pip install -r requirements_prod.txt    # regular install
+```
+
+This makes the `webminisearch` command available inside the virtual environment.
+
+## Configuration
+
+`config.json` at the project root holds the settings. It is not versioned: copy `config.json.example` to start, or save the settings from the GUI, which writes the file. Without it the defaults below apply:
+
+```json
+{
+    "default_sources": ["duckduckgo", "brave", "mojeek", "startpage", "wikipedia"],
+    "max_results": 10,
+    "rrf_k": 60,
+    "source_weights": {},
+    "timeout": 20,
+    "max_retries": 2,
+    "max_workers": 8,
+    "region": "us-en",
+    "safesearch": "moderate",
+    "wikipedia_language": "en"
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `default_sources` | Sources and groups searched when none are given |
+| `max_results` | Results requested from each source for each query (1 to 100) |
+| `rrf_k` | Fusion constant `k` |
+| `source_weights` | Per-source score multiplier, for example `{"wikipedia": 0.5}`; missing sources weigh 1.0 |
+| `timeout`, `max_retries` | Per-request timeout in seconds, and retries on rate limits and server errors |
+| `max_workers` | Requests run in parallel |
+| `region`, `safesearch` | Passed to the web engines (`region` as `us-en`, `it-it`, ...; `safesearch` as `on`, `moderate`, `off`) |
+| `wikipedia_language` | Wikipedia edition, such as `en` or `it` |
+
+API keys go in `secrets.json` at the project root (never committed; start from `secrets.json.example`), or in environment variables, which take precedence:
+
+```json
+{
+    "semantic_scholar_api_key": "your-semantic-scholar-api-key-here",
+    "openalex_api_key": "your-openalex-api-key-here"
+}
+```
+
+| Key | Environment variable |
+|---|---|
+| `semantic_scholar_api_key` | `SEMANTIC_SCHOLAR_API_KEY` |
+| `openalex_api_key` | `OPENALEX_API_KEY` |
+
+Both keys are optional. A value still holding the template placeholder is ignored with a warning. Both files are looked up in the current working directory first, then at the project root. Saving from the GUI never writes the keys into `config.json`.
+
+## Usage
+
+### CLI
+
+```powershell
+webminisearch search "retrieval augmented generation" "RAG survey" --sources web academic --max-results 5
+webminisearch search "rank fusion" --sources wikipedia arxiv --format json --output report.json
+webminisearch sources
+```
+
+| Flag | Meaning |
+|---|---|
+| `--sources` | Source and group names (default: `default_sources`) |
+| `--max-results` | Results per source and query |
+| `--format` | `markdown` (default) or `json` |
+| `--output` | Write the report to a file; without it the report goes to stdout and progress messages to stderr |
+| `--rrf-k` | Fusion constant `k` for this run |
+| `--config` | Path to an alternative `config.json` |
+
+The Markdown report opens with a ranking table, followed by the details of each result and the failed requests:
+
+```markdown
+| # | Result | Score | Lists | Ranks |
+|---|---|---|---|---|
+| 1 | [Retrieval-augmented generation](<https://en.wikipedia.org/wiki/Retrieval-augmented_generation>) | 0.0492 | 3/15 | q1: duckduckgo 1, wikipedia 1 · q2: wikipedia 1 |
+| 2 | [A Survey on RAG Meeting LLMs](<https://www.semanticscholar.org/paper/eb9c4a07a336e8deefe7b399c550d3af0241238e>) | 0.0481 | 3/15 | q2: arxiv 2, openalex 4, semantic_scholar 1 |
+```
+
+`Lists` counts the (query, source) lists the result appears in, out of those that returned. The JSON report carries the same data in full: `global_rank`, `score`, `appearances`, and for each query its `fused_rank` and `source_ranks`.
+
+### MCP
+
+`webminisearch mcp` starts an MCP server on stdio. Example client configuration:
+
+```json
+{
+    "mcpServers": {
+        "webminisearch": {
+            "command": "D:/path/to/WebMiniSearch/.venv/Scripts/webminisearch.exe",
+            "args": ["mcp"]
+        }
+    }
+}
+```
+
+| Tool | Purpose |
+|---|---|
+| `webminisearch_search(queries, sources=None, max_results=None, output_format="markdown")` | Run the queries and return the ranked report (`markdown` or `json`) |
+| `webminisearch_list_sources()` | List sources, groups, availability and API key state |
+
+A search where every source fails is reported as a tool error.
+
+### Library
+
+```python
+from webminisearch import SearchConfig, render_markdown, search
+
+report = search(["retrieval augmented generation", "RAG survey"], sources=["academic", "wikipedia"], max_results=5)
+for result in report.results[:5]:
+    print(result.global_rank, f"{result.score:.4f}", result.title, result.url)
+print(render_markdown(report))
+```
+
+#### API Reference
+
+`search(queries, sources=None, max_results=None, config=None) -> SearchReport`
+Runs every query on every source and fuses the lists. Raises `ValueError` on empty queries, unknown sources or invalid settings, and `SearchError` when every request fails.
+- `queries`: one query (`str`) or a list.
+- `sources`: source and group names; `None` uses `config.default_sources`.
+- `max_results`: results per (query, source) list; `None` uses `config.max_results`.
+- `config`: a `SearchConfig`; `None` loads `config.json` and the API keys.
+
+`SearchConfig.load(path=None, secrets_path=None) -> SearchConfig`
+Loads the settings and merges in the API keys. Override fields with `dataclasses.replace`, for example `replace(config, rrf_k=10)`.
+
+`SearchConfig.save(path=None) -> Path`
+Writes the settings, without the API keys, to `config.json` (or `path`) and returns the path written.
+
+`list_sources(config=None) -> list[SourceInfo]`
+Describes every source: kind, where its results come from, availability, API key state.
+
+`render_markdown(report) -> str`, `SearchReport.to_json() -> str`
+Render a report as Markdown or JSON.
+
+`SearchReport` holds `queries`, `sources`, `results` (a list of `RankedResult`), `failures` (a list of `SourceFailure`), `lists_total`, `lists_ok`, `rrf_k` and `max_results`. Each `RankedResult` has `global_rank`, `score`, `title`, `url`, `snippet`, `appearances`, `sources`, `per_query` (a list of `QueryRanking`: `query`, `fused_rank`, `score`, `source_ranks`) and, when known, `doi`, `arxiv_id`, `authors`, `year`, `venue`, `citation_count`.
+
+### GUI
+
+```powershell
+webminisearch gui
+```
+
+The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights and the network and region options in two expanders. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, the failed requests, and buttons to download the report as JSON or Markdown.
+
+### Windows Integration
+
+`Windows Integration/launch_gui.bat` activates the project's virtual environment and starts the GUI; double-click it, or create a desktop shortcut to it.
+
+## Ranking
+
+Each (query, source) pair produces a ranked list. A result's score is the sum, over every list it appears in, of
+
+```
+weight(source) / (k + rank)
+```
+
+This is Reciprocal Rank Fusion. It rewards agreement: with the default `k = 60`, a result placed second by three engines (3 / 62 = 0.048) outranks one placed first by a single engine (1 / 61 = 0.016). A larger `k` strengthens this; a smaller one gives top positions more weight. Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
+
+Engines that resell the same index count as separate lists: DuckDuckGo serves Bing results, Startpage serves Google's. If a release of `ddgs` re-enables `bing` or `google`, select only one of each pair, or lower its weight, so that the same index does not count twice.
+
+## Development
+
+```powershell
+python -m unittest discover -s tests
+```
+
+The suite runs offline against recorded responses in `tests/Input/`. Live searches against the real sources run only when `WEBMINISEARCH_LIVE=1` is set:
+
+```powershell
+$env:WEBMINISEARCH_LIVE = "1"; python -m unittest discover -s tests -p "test_live.py"
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

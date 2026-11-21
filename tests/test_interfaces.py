@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+from _support import OUTPUT_DIR, ROOT, setUpModule, tearDownModule  # noqa: F401
+
+from webminisearch.__main__ import build_parser
+from webminisearch.config import SearchConfig
+from webminisearch.engine import SearchError
+from webminisearch.models import QueryRanking, RankedResult, SearchReport, SourceFailure, SourceInfo
+from webminisearch.render import format_ranks, render_markdown, render_sources
+
+
+def sample_report() -> SearchReport:
+    result = RankedResult(
+        key="url:x.org", global_rank=1, score=0.0328, title="Title | with [pipe]", url="https://x.org",
+        snippet="A snippet.", appearances=2, sources=["alpha", "beta"],
+        per_query=[
+            QueryRanking("q one", 1, 0.0164, {"alpha": 1}),
+            QueryRanking("q two", 1, 0.0164, {"beta": 1}),
+        ],
+        authors=["A", "B", "C", "D"], year=2024, venue="Venue", doi="10.1/x", citation_count=321,
+    )
+    return SearchReport(
+        queries=["q one", "q two"], sources=["alpha", "beta"], results=[result],
+        failures=[SourceFailure("gamma", "q one", "HTTP 429: rate limited")],
+        lists_total=6, lists_ok=5, rrf_k=60, max_results=10,
+    )
+
+
+class RenderTest(unittest.TestCase):
+    def test_markdown_report(self) -> None:
+        text = render_markdown(sample_report())
+        self.assertIn("| 1 | [Title \\| with \\[pipe\\]](<https://x.org>) | 0.0328 | 2/5 | q1: alpha 1 · q2: beta 1 |", text)
+        self.assertIn("A, B, C et al. · Venue · 2024 · 321 citations · DOI 10.1/x", text)
+        self.assertIn("- `gamma` for `q one`: HTTP 429: rate limited", text)
+        self.assertNotIn("—", text)
+
+    def test_format_ranks_and_sources(self) -> None:
+        report = sample_report()
+        self.assertEqual(format_ranks(report.results[0], report.queries), "q1: alpha 1 · q2: beta 1")
+        text = render_sources([SourceInfo("duckduckgo", "web", "d", "bing", True)], {"web": ["duckduckgo"]})
+        self.assertIn("| `duckduckgo` | web | bing | yes |  |", text)
+
+    def test_json_round_trip(self) -> None:
+        data = json.loads(sample_report().to_json())
+        self.assertEqual(data["results"][0]["per_query"][1]["source_ranks"], {"beta": 1})
+
+
+class _OfflineConfig(unittest.TestCase):
+    """Keep the user's config.json and secrets.json out of the tests."""
+
+    def setUp(self) -> None:
+        loader = patch("webminisearch.config.SearchConfig.load", return_value=SearchConfig())
+        loader.start()
+        self.addCleanup(loader.stop)
+
+    def tearDown(self) -> None:
+        from webminisearch import logger
+
+        logger.set_backend("silent")
+
+
+class CliTest(_OfflineConfig):
+    def test_parser(self) -> None:
+        args = build_parser().parse_args(
+            ["search", "a", "b", "--sources", "web", "arxiv", "--max-results", "5", "--format", "json", "--rrf-k", "10"]
+        )
+        self.assertEqual(args.queries, ["a", "b"])
+        self.assertEqual(args.sources, ["web", "arxiv"])
+        self.assertEqual((args.max_results, args.format, args.rrf_k), (5, "json", 10))
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), patch("sys.stderr", io.StringIO()):
+            build_parser().parse_args(["search"])
+
+    def test_search_writes_report_to_file(self) -> None:
+        OUTPUT_DIR.mkdir(exist_ok=True)
+        target = OUTPUT_DIR / "cli" / "report.json"
+        shutil.rmtree(target.parent, ignore_errors=True)
+        args = build_parser().parse_args(["search", "q", "--format", "json", "--rrf-k", "7", "--output", str(target)])
+        with patch("webminisearch.engine.search", return_value=sample_report()) as fake:
+            args.func(args)
+        self.assertEqual(fake.call_args[0][3].rrf_k, 7)
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["rrf_k"], 60)
+
+    def test_search_prints_report_to_stdout(self) -> None:
+        args = build_parser().parse_args(["search", "q"])
+        out = io.StringIO()
+        with patch("webminisearch.engine.search", return_value=sample_report()), redirect_stdout(out):
+            args.func(args)
+        self.assertTrue(out.getvalue().startswith("# Search results"))
+
+    def test_search_failure_exits_with_1(self) -> None:
+        args = build_parser().parse_args(["search", "q", "--output", str(OUTPUT_DIR / "never.md")])
+        with patch("webminisearch.engine.search", side_effect=SearchError("all failed")):
+            with self.assertRaises(SystemExit) as ctx:
+                args.func(args)
+        self.assertEqual(ctx.exception.code, 1)
+
+
+class _FakeMcp:
+    def __init__(self) -> None:
+        self.tools: dict = {}
+
+    def tool(self):  # noqa: ANN201
+        def register(func):  # noqa: ANN001, ANN202
+            self.tools[func.__name__] = func
+            return func
+        return register
+
+
+class McpTest(unittest.TestCase):
+    def setUp(self) -> None:
+        from webminisearch.mcp_tools import register_tools
+
+        self.mcp = _FakeMcp()
+        register_tools(self.mcp)
+
+    def test_tools_are_registered(self) -> None:
+        self.assertEqual(set(self.mcp.tools), {"webminisearch_search", "webminisearch_list_sources"})
+
+    def test_search_formats(self) -> None:
+        search = self.mcp.tools["webminisearch_search"]
+        with patch("webminisearch.engine.search", return_value=sample_report()) as fake:
+            self.assertTrue(search(["q"]).startswith("# Search results"))
+            self.assertEqual(json.loads(search(["q"], ["web"], 5, "json"))["max_results"], 10)
+        self.assertEqual(fake.call_args[0], (["q"], ["web"], 5))
+
+    def test_errors_become_tool_errors(self) -> None:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        search = self.mcp.tools["webminisearch_search"]
+        with patch("webminisearch.engine.search", side_effect=SearchError("all failed")):
+            with self.assertRaisesRegex(ToolError, "SearchError: all failed"):
+                search(["q"])
+        with self.assertRaisesRegex(ToolError, "output_format"):
+            search(["q"], output_format="xml")
+
+    def test_list_sources(self) -> None:
+        self.assertIn("| `arxiv` | academic |", self.mcp.tools["webminisearch_list_sources"]())
+
+
+class GuiTest(_OfflineConfig):
+    APP = str(ROOT / "webminisearch" / "gui" / "app.py")
+
+    def _app(self):  # noqa: ANN202
+        from streamlit.testing.v1 import AppTest
+
+        return AppTest.from_file(self.APP, default_timeout=30)
+
+    def test_search_shows_results_and_failures(self) -> None:
+        with patch("webminisearch.engine.search", return_value=sample_report()) as fake:
+            at = self._app().run()
+            self.assertFalse(at.exception)
+            at.multiselect(key="sources").set_value(["arxiv", "wikipedia"])
+            at.number_input(key="rrf_k").set_value(10)
+            at.text_area(key="queries").set_value("q one\n\nq two")
+            at.button(key="search").click().run()
+        self.assertFalse(at.exception)
+        queries, sources = fake.call_args[0][:2]
+        self.assertEqual(queries, ["q one", "q two"])
+        self.assertEqual(sources, ["arxiv", "wikipedia"])
+        self.assertEqual(fake.call_args.kwargs["config"].rrf_k, 10)
+        self.assertEqual(len(at.dataframe[0].value), 1)
+        self.assertIn("HTTP 429: rate limited", at.warning[0].value)
+        self.assertEqual(at.metric[0].value, "1")
+
+    def test_search_uses_advanced_settings_without_saving(self) -> None:
+        with patch("webminisearch.engine.search", return_value=sample_report()) as fake:
+            at = self._app().run()
+            at.number_input(key="timeout").set_value(7)
+            at.text_input(key="region").set_value("it-it")
+            at.text_area(key="queries").set_value("q")
+            at.button(key="search").click().run()
+        self.assertFalse(at.exception)
+        used = fake.call_args.kwargs["config"]
+        self.assertEqual((used.timeout, used.region), (7, "it-it"))
+
+    def test_save_settings_writes_every_field(self) -> None:
+        target = OUTPUT_DIR / "gui" / "config.json"
+        shutil.rmtree(target.parent, ignore_errors=True)
+        with patch("webminisearch.config.config_path", return_value=target):
+            at = self._app().run()
+            at.multiselect(key="sources").set_value(["arxiv", "crossref"])
+            at.number_input(key="rrf_k").set_value(15)
+            at.number_input(key="weight_crossref").set_value(0.5)
+            at.number_input(key="max_retries").set_value(4)
+            at.text_input(key="wikipedia_language").set_value("it")
+            at.segmented_control(key="safesearch").set_value("off")
+            at.button(key="save_settings").click().run()
+        self.assertFalse(at.exception)
+        self.assertFalse(at.error)
+        saved = json.loads(target.read_text(encoding="utf-8"))
+        self.assertEqual(saved["default_sources"], ["arxiv", "crossref"])
+        self.assertEqual(saved["source_weights"], {"crossref": 0.5})
+        self.assertEqual((saved["rrf_k"], saved["max_retries"]), (15, 4))
+        self.assertEqual((saved["wikipedia_language"], saved["safesearch"]), ("it", "off"))
+        self.assertNotIn("semantic_scholar_api_key", saved)
+
+    def test_saving_keeps_weights_of_sources_not_shown(self) -> None:
+        target = OUTPUT_DIR / "gui_keep" / "config.json"
+        shutil.rmtree(target.parent, ignore_errors=True)
+        base = SearchConfig(source_weights={"retired_source": 3.0, "arxiv": 2.0})
+        with patch("webminisearch.config.SearchConfig.load", return_value=base),                 patch("webminisearch.config.config_path", return_value=target):
+            at = self._app().run()
+            at.button(key="save_settings").click().run()
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["source_weights"],
+                         {"retired_source": 3.0, "arxiv": 2.0})
+
+    def test_invalid_setting_is_not_saved(self) -> None:
+        target = OUTPUT_DIR / "gui_bad" / "config.json"
+        shutil.rmtree(target.parent, ignore_errors=True)
+        with patch("webminisearch.config.config_path", return_value=target):
+            at = self._app().run()
+            at.text_input(key="wikipedia_language").set_value("x/y")
+            at.button(key="save_settings").click().run()
+        self.assertFalse(at.exception)
+        self.assertIn("wikipedia_language", at.error[0].value)
+        self.assertFalse(target.exists())
+
+    def test_empty_query_is_rejected_without_searching(self) -> None:
+        with patch("webminisearch.engine.search") as fake:
+            at = self._app().run()
+            at.button(key="search").click().run()
+        self.assertFalse(at.exception)
+        fake.assert_not_called()
+        self.assertEqual(at.error[0].value, "Enter at least one query.")
+
+    def test_search_error_is_shown(self) -> None:
+        with patch("webminisearch.engine.search", side_effect=SearchError("Every source failed.")):
+            at = self._app().run()
+            at.text_area(key="queries").set_value("q")
+            at.button(key="search").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.error[0].value, "Every source failed.")
+
+
+if __name__ == "__main__":
+    unittest.main()

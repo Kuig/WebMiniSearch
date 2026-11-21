@@ -1,0 +1,450 @@
+{
+ "version": "6.9",
+ "hitCount": 16778,
+ "nextCursorMark": "AoIIQfnfzyg1Njc5MTQ1Mg==",
+ "nextPageUrl": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=retrieval+augmented+generation&cursorMark=AoIIQfnfzyg1Njc5MTQ1Mg%3D%3D&resultType=core&pageSize=5&format=json",
+ "request": {
+  "queryString": "retrieval augmented generation",
+  "resultType": "core",
+  "cursorMark": "*",
+  "pageSize": 5,
+  "sort": "",
+  "synonym": false
+ },
+ "resultList": {
+  "result": [
+   {
+    "id": "PMC13657966",
+    "source": "PMC",
+    "pmcid": "PMC13657966",
+    "fullTextIdList": {
+     "fullTextId": [
+      "PMC13657966"
+     ]
+    },
+    "title": "Biomedical retrieval-augmented generation for relation classification",
+    "authorString": "Jannat, Dil C, Arodz T, McInnes B.",
+    "authorList": {
+     "author": [
+      {
+       "fullName": "Jannat",
+       "lastName": "Jannat",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University , , ,"
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Dil C",
+       "lastName": "Dil",
+       "firstName": "Charlie",
+       "initials": "C",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University , , ,"
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Arodz T",
+       "lastName": "Arodz",
+       "firstName": "Tom",
+       "initials": "T",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University , , ,"
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "McInnes B",
+       "lastName": "McInnes",
+       "firstName": "Bridget T.",
+       "initials": "B",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University , , ,"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "dataLinksTagsList": {
+     "dataLinkstag": [
+      "supporting_data"
+     ]
+    },
+    "journalInfo": {
+     "volume": "11",
+     "journalIssueId": 4289162,
+     "dateOfPublication": " ",
+     "monthOfPublication": 0,
+     "yearOfPublication": 0,
+     "journal": {
+      "medlineAbbreviation": "Front Res Metr Anal",
+      "title": "Frontiers in research metrics and analytics",
+      "essn": "2504-0537",
+      "issn": "2504-0537",
+      "nlmid": "101718019",
+      "isoabbreviation": "Front Res Metr Anal"
+     }
+    },
+    "language": "eng",
+    "pubModel": "Undetermined",
+    "pubTypeList": {
+     "pubType": [
+      "research-article",
+      "Journal Article"
+     ]
+    },
+    "keywordList": {
+     "keyword": [
+      "Few-shot Learning",
+      "Relation Classification",
+      "Biomedical Relation Classification",
+      "Large Language Models",
+      "Retrieval-augmented Generation",
+      "Gutbrainie",
+      "Out-Of-Schema Prediction",
+      "Qwen"
+     ]
+    },
+    "fullTextUrlList": {
+     "fullTextUrl": [
+      {
+       "availability": "Free",
+       "availabilityCode": "F",
+       "documentStyle": "html",
+       "site": "PubMedCentral",
+       "url": "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC13657966/?tool=EBI"
+      },
+      {
+       "availability": "Free",
+       "availabilityCode": "F",
+       "documentStyle": "pdf",
+       "site": "PubMedCentral",
+       "url": "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC13657966/pdf/?tool=EBI"
+      },
+      {
+       "availability": "Free",
+       "availabilityCode": "F",
+       "documentStyle": "html",
+       "site": "Europe_PMC",
+       "url": "https://europepmc.org/articles/PMC13657966"
+      },
+      {
+       "availability": "Free",
+       "availabilityCode": "F",
+       "documentStyle": "pdf",
+       "site": "Europe_PMC",
+       "url": "https://europepmc.org/articles/PMC13657966?pdf=render"
+      }
+     ]
+    },
+    "isOpenAccess": "Y",
+    "inEPMC": "Y",
+    "inPMC": "Y",
+    "citedByCount": 0,
+    "hasReferences": "N",
+    "hasTextMinedTerms": "Y",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "Y",
+    "hasBook": "N",
+    "hasSuppl": "N",
+    "hasLabsLinks": "N",
+    "hasData": "Y",
+    "license": "cc by",
+    "authMan": "N",
+    "epmcAuthMan": "N",
+    "nihAuthMan": "N",
+    "hasTMAccessionNumbers": "Y",
+    "tmAccessionTypeList": {
+     "accessionType": [
+      "doi"
+     ]
+    },
+    "dateOfCreation": "2026-10-16",
+    "dateOfRevision": "2026-10-16",
+    "firstPublicationDate": "2026-10-16",
+    "firstIndexDate": "2026-10-16",
+    "fullTextReceivedDate": "2026-10-16",
+    "hasEvaluations": "N"
+   },
+   {
+    "id": "42871107",
+    "source": "MED",
+    "pmid": "42871107",
+    "doi": "10.3389/frma.2026.1919972",
+    "title": "Biomedical retrieval-augmented generation for relation classification.",
+    "authorString": "Jannat, Dil C, Arodz T, McInnes BT.",
+    "authorList": {
+     "author": [
+      {
+       "fullName": "Jannat",
+       "lastName": "Jannat",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University, Richmond, VA, United States."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Dil C",
+       "lastName": "Dil",
+       "firstName": "Charlie",
+       "initials": "C",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University, Richmond, VA, United States."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Arodz T",
+       "lastName": "Arodz",
+       "firstName": "Tom",
+       "initials": "T",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University, Richmond, VA, United States."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "McInnes BT",
+       "lastName": "McInnes",
+       "firstName": "Bridget T",
+       "initials": "BT",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Computer Science, Virginia Commonwealth University, Richmond, VA, United States."
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "dataLinksTagsList": {
+     "dataLinkstag": [
+      "altmetrics"
+     ]
+    },
+    "journalInfo": {
+     "volume": "11",
+     "journalIssueId": 4125210,
+     "dateOfPublication": "2026 ",
+     "monthOfPublication": 0,
+     "yearOfPublication": 2026,
+     "journal": {
+      "medlineAbbreviation": "Front Res Metr Anal",
+      "title": "Frontiers in research metrics and analytics",
+      "essn": "2504-0537",
+      "issn": "2504-0537",
+      "nlmid": "101718019",
+      "isoabbreviation": "Front Res Metr Anal"
+     },
+     "printPublicationDate": "2026-01-01"
+    },
+    "pubYear": "2026",
+    "pageInfo": "1919972",
+    "abstractText": "The rapid expansion of biomedical literature requires automated methods for accurate and efficient information extraction. This study addresses relation classification: given a pair of annotated biomedical entities in a research article title and abstract, assigning the relation that holds between them from a pre-defined set. We evaluate a retrieval-augmented generation (RAG) framework in which semantically similar annotated examples are retrieved from a training pool and supplied to a large language model as in-context demonstrations. Four open-source LLMs are compared against a supervised DeBERTa+CNN baseline on GutBrainIE, and four further corpora (ChemProt, BioRED, its BioCreative VIII release BC8, and DDI-2013) are used to test whether the findings generalize. We report macro- and micro-averaged precision, recall and F1-score, and the rate of predictions that fall outside the defined relation set. On GutBrainIE, Qwen3:14B with 25 retrieved examples reaches 0.877 macro and 0.866 micro F1, against 0.440 and 0.562 for the supervised baseline, while the smaller Llama-3.1-8B and Gemma3:12B models do not exceed the baseline on macro F1. Macro F1 rises from 0.105 without demonstrations to 0.877 with 25, with the steepest gains over the first ten retrieved examples and subsequent variation smaller than the run-to-run standard deviation. Predictions falling outside the defined relation set drop from 39 at zero shots to at most one between 20 and 35, so retrieval improves output validity as well as accuracy. Across the four further corpora these gains do not generalize uniformly: the best configuration exceeds the supervised baseline on ChemProt, improves macro but not micro F1 on BioRED and BC8, and falls below it on both measures on DDI-2013. Since DDI-2013 is the most balanced corpus in the set and, like ChemProt, is annotated within single sentences, that reversal is not explained by class imbalance or annotation scope, but is consistent with what the relation labels encode: whether they name relationships recoverable from biomedical knowledge, or boundaries set by an annotation guideline.",
+    "affiliation": "Department of Computer Science, Virginia Commonwealth University, Richmond, VA, United States.",
+    "publicationStatus": "epublish",
+    "language": "eng",
+    "pubModel": "Electronic-eCollection",
+    "pubTypeList": {
+     "pubType": [
+      "Journal Article"
+     ]
+    },
+    "keywordList": {
+     "keyword": [
+      "Few-shot Learning",
+      "Relation Classification",
+      "Large Language Models",
+      "Biomedical Relation Classification",
+      "Qwen",
+      "Out-Of-Schema Prediction",
+      "Gutbrainie",
+      "Retrieval-augmented Generation"
+     ]
+    },
+    "fullTextUrlList": {
+     "fullTextUrl": [
+      {
+       "availability": "Subscription required",
+       "availabilityCode": "S",
+       "documentStyle": "doi",
+       "site": "DOI",
+       "url": "https://doi.org/10.3389/frma.2026.1919972"
+      }
+     ]
+    },
+    "isOpenAccess": "N",
+    "inEPMC": "N",
+    "inPMC": "N",
+    "citedByCount": 0,
+    "hasReferences": "Y",
+    "hasTextMinedTerms": "N",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "N",
+    "hasBook": "N",
+    "hasSuppl": "N",
+    "hasLabsLinks": "Y",
+    "hasData": "N",
+    "license": "cc by",
+    "authMan": "N",
+    "epmcAuthMan": "N",
+    "nihAuthMan": "N",
+    "hasTMAccessionNumbers": "N",
+    "dateOfCompletion": "2026-10-14",
+    "dateOfCreation": "2026-10-14",
+    "dateOfRevision": "2026-10-15",
+    "electronicPublicationDate": "2026-09-29",
+    "firstPublicationDate": "2026-09-29",
+    "firstIndexDate": "2026-10-19",
+    "hasEvaluations": "N"
+   },
+   {
+    "id": "PPR1372472",
+    "source": "PPR",
+    "doi": "10.20944/preprints202611.1771.v1",
+    "title": "A Comprehensive Survey of Retrieval-Augmented Generation: From Foundations to Frontiers",
+    "authorString": "Kamat A, Mayer MC, Fedeli M, Santamaría L, Bugbee EH, dos Santos Junior JC, Kropf B, Register Y, Fakhraei S.",
+    "authorList": {
+     "author": [
+      {
+       "fullName": "Kamat A",
+       "lastName": "Kamat",
+       "firstName": "Anand",
+       "initials": "A"
+      },
+      {
+       "fullName": "Mayer MC",
+       "lastName": "Mayer",
+       "firstName": "Mia Carina",
+       "initials": "MC"
+      },
+      {
+       "fullName": "Fedeli M",
+       "lastName": "Fedeli",
+       "firstName": "Melania",
+       "initials": "M"
+      },
+      {
+       "fullName": "Santamaría L",
+       "lastName": "Santamaría",
+       "firstName": "Lucía",
+       "initials": "L"
+      },
+      {
+       "fullName": "Bugbee EH",
+       "lastName": "Bugbee",
+       "firstName": "Erin",
+       "initials": "EH"
+      },
+      {
+       "fullName": "dos Santos Junior JC",
+       "lastName": "dos Santos Junior",
+       "firstName": "Jose Cassio",
+       "initials": "JC"
+      },
+      {
+       "fullName": "Kropf B",
+       "lastName": "Kropf",
+       "firstName": "Brian",
+       "initials": "B"
+      },
+      {
+       "fullName": "Register Y",
+       "lastName": "Register",
+       "firstName": "Yim",
+       "initials": "Y"
+      },
+      {
+       "fullName": "Fakhraei S",
+       "lastName": "Fakhraei",
+       "firstName": "Shobeir",
+       "initials": "S"
+      }
+     ]
+    },
+    "pubYear": "2026",
+    "abstractText": "Large Language Models demonstrate strong generative capabilities but remain constrained by static training data, susceptibility to hallucination, and an inability to access current or domain-specific information at inference time. RetrievalAugmented Generation (RAG) addresses these limitations by coupling language models with external retrieval mechanisms that dynamically supply relevant knowledge during generation. In the years since its introduction, RAG has expanded from a single architecture into a broad ecosystem of retrieval modalities, architectural variants, and deployment patterns that is increasingly difficult to navigate. This survey provides a unified treatment of that landscape, organized around five retrieval paradigms: sparse lexical retrieval, structured data retrieval, dense semantic retrieval, graph-enhanced retrieval, and agentic retrieval. For each paradigm, we trace the evolution from foundational concepts to current practice, examining the core techniques, architectural patterns, and design trade-offs that practitioners face. Cutting across these paradigms, we examine two disciplines that shape every RAG system: context management, which governs how retrieved information is selected, compressed, and presented to the generator, and evaluation, which measures retrieval quality, generation faithfulness, and end-to-end system performance. To make techniques comparable across paradigms, we ground each in a shared vocabulary for the stages of a RAG pipeline and consolidate representative works along five recurring dimensions: retrieval stage, generation stage, system properties, trust and governance, and adaptability. Our analysis reveals that significant challenges persist. Hallucination is reduced but not eliminated, and retrieval augmentation can mask it from standard detectors. Retrieval quality remains highly sensitive to domain and query complexity. Effective use of long contexts lags behind the rapid growth of context window sizes. Automated evaluation metrics often diverge from real-world user satisfaction. We discuss these open problems alongside promising research directions, including multi-modal and federated architectures, cost-efficient graph systems, and standardized governance frameworks. Together, this survey offers a structured road map for researchers and practitioners navigating this rapidly evolving field.",
+    "pubTypeList": {
+     "pubType": [
+      "Preprint"
+     ]
+    },
+    "bookOrReportDetails": {
+     "publisher": "Preprints.org",
+     "yearOfPublication": 2026
+    },
+    "fullTextUrlList": {
+     "fullTextUrl": [
+      {
+       "availability": "Free",
+       "availabilityCode": "F",
+       "documentStyle": "doi",
+       "site": "DOI",
+       "url": "https://doi.org/10.20944/preprints202611.1771.v1"
+      }
+     ]
+    },
+    "isOpenAccess": "N",
+    "inEPMC": "N",
+    "inPMC": "N",
+    "citedByCount": 0,
+    "hasReferences": "N",
+    "hasTextMinedTerms": "N",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "N",
+    "hasBook": "N",
+    "hasSuppl": "N",
+    "hasLabsLinks": "N",
+    "hasData": "N",
+    "authMan": "N",
+    "epmcAuthMan": "N",
+    "nihAuthMan": "N",
+    "hasTMAccessionNumbers": "N",
+    "dateOfCreation": "2026-11-21",
+    "firstPublicationDate": "2026-11-18",
+    "firstIndexDate": "2026-11-21",
+    "versionList": {
+     "version": [
+      {
+       "id": "PPR1372472",
+       "source": "PPR",
+       "versionNumber": 1,
+       "firstPublishDate": "2026-11-18",
+       "pubTypeList": {
+        "pubType": [
+         "preprint"
+        ]
+       },
+       "hasEvaluations": "N"
+      }
+     ]
+    },
+    "versionNumber": 1,
+    "hasEvaluations": "N"
+   }
+  ]
+ }
+}

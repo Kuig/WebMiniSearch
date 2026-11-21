@@ -1,0 +1,102 @@
+"""Registry of search sources and source groups."""
+from __future__ import annotations
+
+from webminisearch.config import SearchConfig
+from webminisearch.models import SourceInfo
+from webminisearch.sources.arxiv import ArxivSource
+from webminisearch.sources.base import Source, SourceError
+from webminisearch.sources.crossref import CrossrefSource
+from webminisearch.sources.duckduckgo import DuckDuckGoSource
+from webminisearch.sources.europe_pmc import EuropePmcSource
+from webminisearch.sources.openalex import OpenAlexSource
+from webminisearch.sources.semantic_scholar import SemanticScholarSource
+from webminisearch.sources.web import WEB_ENGINES, WebEngineSource
+from webminisearch.sources.wikipedia import WikipediaSource
+
+SOURCES: dict[str, Source] = {
+    source.name: source
+    for source in [
+        DuckDuckGoSource(),
+        *(WebEngineSource(engine) for engine in WEB_ENGINES),
+        WikipediaSource(),
+        ArxivSource(),
+        SemanticScholarSource(),
+        OpenAlexSource(),
+        CrossrefSource(),
+        EuropePmcSource(),
+    ]
+}
+"""Every source by name. Instances are shared so their throttles apply process-wide."""
+
+GROUPS: dict[str, list[str]] = {
+    "web": [name for name, s in SOURCES.items() if s.kind == "web"],
+    "academic": [name for name, s in SOURCES.items() if s.kind == "academic"],
+    "all": list(SOURCES),
+}
+"""Group names usable wherever a source name is accepted; unavailable members are skipped."""
+
+
+def resolve_sources(names: list[str]) -> list[Source]:
+    """Expand group names and validate source names.
+
+    Args:
+        names: Source and group names, in the order to search them.
+
+    Returns:
+        The sources, deduplicated, in order. Unavailable members of a group
+        are skipped.
+
+    Raises:
+        ValueError: On an unknown name, an unavailable source named
+            explicitly, or when nothing usable remains.
+    """
+    resolved: list[Source] = []
+    for name in names:
+        key = name.strip().lower()
+        if key in GROUPS:
+            members = [SOURCES[m] for m in GROUPS[key] if SOURCES[m].unavailable_reason() is None]
+        elif key in SOURCES:
+            reason = SOURCES[key].unavailable_reason()
+            if reason:
+                raise ValueError(f"Source '{key}' is unavailable: {reason}")
+            members = [SOURCES[key]]
+        else:
+            valid = ", ".join([*SOURCES, *GROUPS])
+            raise ValueError(f"Unknown source '{name}'. Valid names: {valid}")
+        resolved.extend(m for m in members if m not in resolved)
+    if not resolved:
+        raise ValueError("No usable source selected")
+    return resolved
+
+
+def list_sources(config: SearchConfig | None = None) -> list[SourceInfo]:
+    """Describe every source, its availability and the state of its API key.
+
+    Args:
+        config: Settings holding the API keys; ``None`` loads them.
+
+    Returns:
+        One entry per source, in registry order.
+    """
+    config = config or SearchConfig.load()
+    infos: list[SourceInfo] = []
+    for source in SOURCES.values():
+        reason = source.unavailable_reason()
+        if reason:
+            note = reason
+        elif source.key_field:
+            note = "API key set" if getattr(config, source.key_field) else "no API key: optional, lower limits"
+        else:
+            note = ""
+        infos.append(SourceInfo(
+            name=source.name,
+            kind=source.kind,
+            description=source.description,
+            upstream=source.upstream,
+            available=reason is None,
+            note=note,
+        ))
+    return infos
+
+
+__all__ = ["GROUPS", "SOURCES", "Source", "SourceError", "list_sources", "resolve_sources"]

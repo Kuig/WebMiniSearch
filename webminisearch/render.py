@@ -1,0 +1,106 @@
+"""Markdown rendering of a search report and of the source list."""
+from __future__ import annotations
+
+from webminisearch.models import RankedResult, SearchReport, SourceInfo
+
+_DETAIL_SNIPPET_CHARS = 300
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _link_text(text: str) -> str:
+    return _cell(text).replace("[", "\\[").replace("]", "\\]")
+
+
+def format_ranks(result: RankedResult, queries: list[str]) -> str:
+    """Summarise a result's ranks as ``q1: duckduckgo 2, brave 1 · q2: arxiv 1``.
+
+    Args:
+        result: A fused result.
+        queries: The report's queries, to number them.
+
+    Returns:
+        The compact rank summary.
+    """
+    labels = {query: f"q{i}" for i, query in enumerate(queries, start=1)}
+    parts = []
+    for ranking in result.per_query:
+        ranks = ", ".join(f"{source} {rank}" for source, rank in ranking.source_ranks.items())
+        parts.append(f"{labels.get(ranking.query, ranking.query)}: {ranks}")
+    return " · ".join(parts)
+
+
+def _metadata(result: RankedResult) -> str:
+    authors = ", ".join(result.authors[:3]) + (" et al." if len(result.authors) > 3 else "")
+    parts = [p for p in (authors, result.venue, str(result.year) if result.year else "") if p]
+    if result.citation_count is not None:
+        parts.append(f"{result.citation_count} citation{'' if result.citation_count == 1 else 's'}")
+    if result.doi:
+        parts.append(f"DOI {result.doi}")
+    return " · ".join(parts)
+
+
+def render_markdown(report: SearchReport) -> str:
+    """Render a report as Markdown: a ranking table, details, then failures.
+
+    Args:
+        report: The search report.
+
+    Returns:
+        Markdown text.
+    """
+    lines = ["# Search results", ""]
+    lines.append("**Queries:** " + " · ".join(f"q{i} `{q}`" for i, q in enumerate(report.queries, start=1)) + "  ")
+    lines.append(f"**Sources:** {', '.join(report.sources)}  ")
+    lines.append(f"**Lists:** {report.lists_ok} of {report.lists_total} returned · "
+                 f"RRF k = {report.rrf_k} · up to {report.max_results} results per list")
+    lines.append("")
+
+    if not report.results:
+        lines += ["No results.", ""]
+    else:
+        lines += ["| # | Result | Score | Lists | Ranks |", "|---|---|---|---|---|"]
+        for r in report.results:
+            lines.append(
+                f"| {r.global_rank} | [{_link_text(r.title)}](<{r.url}>) | {r.score:.4f} "
+                f"| {r.appearances}/{report.lists_ok} | {_cell(format_ranks(r, report.queries))} |"
+            )
+        lines += ["", "## Details", ""]
+        for r in report.results:
+            lines.append(f"### {r.global_rank}. {r.title}")
+            lines.append("")
+            lines.append(f"<{r.url}>  ")
+            meta = _metadata(r)
+            if meta:
+                lines.append(f"{meta}  ")
+            if r.snippet:
+                snippet = r.snippet if len(r.snippet) <= _DETAIL_SNIPPET_CHARS else r.snippet[:_DETAIL_SNIPPET_CHARS - 1] + "…"
+                lines.append(snippet)
+            lines.append("")
+
+    if report.failures:
+        lines += ["## Failures", ""]
+        lines += [f"- `{f.source}` for `{f.query}`: {f.error}" for f in report.failures]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_sources(infos: list[SourceInfo], groups: dict[str, list[str]]) -> str:
+    """Render the source list as Markdown.
+
+    Args:
+        infos: Source descriptions.
+        groups: Group names and their members.
+
+    Returns:
+        Markdown text.
+    """
+    lines = ["| Source | Kind | Results from | Available | Note |", "|---|---|---|---|---|"]
+    for info in infos:
+        lines.append(f"| `{info.name}` | {info.kind} | {info.upstream} | "
+                     f"{'yes' if info.available else 'no'} | {_cell(info.note)} |")
+    lines += ["", "Groups:"]
+    lines += [f"- `{name}`: {', '.join(members)}" for name, members in groups.items()]
+    return "\n".join(lines) + "\n"

@@ -1,0 +1,583 @@
+{
+ "status": "ok",
+ "message-type": "work-list",
+ "message-version": "1.0.0",
+ "message": {
+  "facets": {},
+  "total-results": 1024938,
+  "items": [
+   {
+    "indexed": {
+     "date-parts": [
+      [
+       2026,
+       11,
+       17
+      ]
+     ],
+     "date-time": "2026-11-17T07:47:57Z",
+     "timestamp": 1794901677978,
+     "version": "4.9.1"
+    },
+    "reference-count": 0,
+    "publisher": "Packt",
+    "content-domain": {
+     "domain": [],
+     "crossmark-restriction": false
+    },
+    "published-print": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    },
+    "DOI": "10.5040/9781350865778",
+    "type": "other",
+    "created": {
+     "date-parts": [
+      [
+       2026,
+       10,
+       26
+      ]
+     ],
+     "date-time": "2026-10-26T14:34:12Z",
+     "timestamp": 1793025252000
+    },
+    "source": "Crossref",
+    "is-referenced-by-count": 1,
+    "title": [
+     "Master Retrieval-Augmented Generation (RAG) Systems"
+    ],
+    "prefix": "10.5040",
+    "member": "2984",
+    "container-title": [
+     "Master Retrieval-Augmented Generation (RAG) Systems"
+    ],
+    "deposited": {
+     "date-parts": [
+      [
+       2026,
+       10,
+       26
+      ]
+     ],
+     "date-time": "2026-10-26T14:34:14Z",
+     "timestamp": 1793025254000
+    },
+    "score": 33.276577,
+    "resource": {
+     "primary": {
+      "URL": "https://www.bloomsburyvisualarts.com/video?docid=bva-9781836646075&tocid=bva-9781836646075_6392031435112"
+     }
+    },
+    "issued": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    },
+    "references-count": 0,
+    "URL": "https://doi.org/10.5040/9781350865778",
+    "published": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    }
+   },
+   {
+    "indexed": {
+     "date-parts": [
+      [
+       2026,
+       11,
+       16
+      ]
+     ],
+     "date-time": "2026-11-16T16:43:44Z",
+     "timestamp": 1794847424603,
+     "version": "4.9.1"
+    },
+    "edition-number": "1",
+    "reference-count": 23,
+    "publisher": "Wiley",
+    "isbn-type": [
+     {
+      "value": "9781394374687",
+      "type": "print"
+     },
+     {
+      "value": "9781394374717",
+      "type": "electronic"
+     }
+    ],
+    "license": [
+     {
+      "start": {
+       "date-parts": [
+        [
+         2026,
+         6,
+         30
+        ]
+       ],
+       "date-time": "2026-06-30T00:00:00Z",
+       "timestamp": 1782777600000
+      },
+      "content-version": "tdm",
+      "delay-in-days": 0,
+      "URL": "http://doi.wiley.com/10.1002/tdm_license_1.1"
+     }
+    ],
+    "content-domain": {
+     "domain": [],
+     "crossmark-restriction": false
+    },
+    "published-print": {
+     "date-parts": [
+      [
+       2026,
+       6,
+       30
+      ]
+     ]
+    },
+    "DOI": "10.1002/9781394374717.ch03",
+    "type": "other",
+    "created": {
+     "date-parts": [
+      [
+       2026,
+       7,
+       7
+      ]
+     ],
+     "date-time": "2026-07-07T12:02:42Z",
+     "timestamp": 1783425762000
+    },
+    "page": "123-156",
+    "source": "Crossref",
+    "is-referenced-by-count": 0,
+    "title": [
+     "Retrieval‐Augmented Generation"
+    ],
+    "prefix": "10.1002",
+    "member": "311",
+    "published-online": {
+     "date-parts": [
+      [
+       2026,
+       7,
+       7
+      ]
+     ]
+    },
+    "reference": [
+     {
+      "key": "e_1_2_1_2_1",
+      "first-page": "9459",
+      "article-title": "Retrieval‐augmented generation for knowledge‐intensive NLP tasks",
+      "volume": "33",
+      "author": "Lewis Patrick",
+      "year": "2020",
+      "journal-title": "Advances in Neural Information Processing Systems"
+     },
+     {
+      "key": "e_1_2_1_3_1",
+      "unstructured": "VladimirKarpukhin BarlasOguz SewonMin Patrick SHLewis LedellWu SergeyEdunov DanqiChen andWen‐tauYih.Dense passage retrieval for open‐domain question answering. InEMNLP (1) pages6769–6781 2020."
+     },
+     {
+      "key": "e_1_2_1_4_1",
+      "unstructured": "ShitaoXiao ZhengLiu PeitianZhang andNiklasMuennighoff.C‐pack: Packaged resources to advance general Chinese embedding.arXiv preprint arXiv:2309.07597 2023."
+     },
+     {
+      "key": "e_1_2_1_5_1",
+      "first-page": "23716",
+      "article-title": "Flamingo: A visual language model for few‐shot learning",
+      "volume": "35",
+      "author": "Alayrac Jean‐Baptiste",
+      "year": "2022",
+      "journal-title": "Advances in Neural Information Processing Systems"
+     },
+     {
+      "key": "e_1_2_1_6_1",
+      "unstructured": "OpenAI.GPT‐4V(ision) system card September2023.https://openai.com/research/gpt‐4v‐system‐card. Accessed: 2024‐03‐04."
+     },
+     {
+      "key": "e_1_2_1_7_1",
+      "unstructured": "ZihanLiu WeiPing RajarshiRoy PengXu ChankyuLee MohammadShoeybi andBryanCatanzaro.ChatQA: Surpassing GPT‐4 on conversational QA and RAG.arXiv preprint arXiv:2401.10225 2024."
+     },
+     {
+      "key": "e_1_2_1_8_1",
+      "first-page": "157",
+      "article-title": "Lost in the middle: How language models use long contexts",
+      "volume": "12",
+      "author": "Liu Nelson F",
+      "year": "2024",
+      "journal-title": "Transactions of the Association for Computational Linguistics"
+     },
+     {
+      "key": "e_1_2_1_9_1",
+      "unstructured": "LlamaIndex.Storing—LlamaIndex documentation 2025.https://docs.llamaindex.ai/en/stable/module_guides/storing/#concept. Accessed: 2025‐06‐21."
+     },
+     {
+      "key": "e_1_2_1_10_1",
+      "unstructured": "Cohere.Cohere platform documentation 2024.https://docs.cohere.com. Accessed: 2025‐07‐05."
+     },
+     {
+      "key": "e_1_2_1_11_1",
+      "unstructured": "LeeXiong ChenyanXiong YeLi Kwok‐FungTang JialinLiu PaulBennett JunaidAhmed andArnoldOverwijk.Approximate nearest neighbor negative contrastive learning for dense text retrieval. InInternational Conference on Learning Representations 2021."
+     },
+     {
+      "key": "e_1_2_1_12_1",
+      "unstructured": "OmarKhattabandMateiZaharia.ColBERT: Efficient and effective passage search via contextualized late interaction over BERT. InProceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval pages39–48 2020."
+     },
+     {
+      "key": "e_1_2_1_13_1",
+      "unstructured": "GautierIzacard MathildeCaron LucasHosseini SebastianRiedel PiotrBojanowski ArmandJoulin andEdouardGrave.Unsupervised dense information retrieval with contrastive learning.Transactions on Machine Learning Research. arXiv preprint arXiv:2112.09118 2022."
+     },
+     {
+      "key": "e_1_2_1_14_1",
+      "unstructured": "JianlvChen ShitaoXiao PeitianZhang KunLuo DefuLian andZhengLiu.BGE M3‐embedding: Multi‐lingual multi‐functionality multi‐granularity text embeddings through self‐knowledge distillation InFindings of the association for computational linguistics: ACL pages2318–2335 2024."
+     },
+     {
+      "key": "e_1_2_1_15_1",
+      "unstructured": "ParthSarthi SalmanAbdullah AditiTuli ShubhKhanna AnnaGoldie andChristopher DManning.Raptor: Recursive abstractive processing for tree‐organized retrieval. InThe Twelfth International Conference on Learning Representations 2024."
+     },
+     {
+      "key": "e_1_2_1_16_1",
+      "unstructured": "YuWang NedimLipka Ryan ARossi AlexaSiu RuiyiZhang andTylerDerr.Knowledge graph prompting for multi‐document question answering. InProceedings of the AAAI Conference on Artificial Intelligence volume38 pages19206–19214 2024."
+     },
+     {
+      "key": "e_1_2_1_17_1",
+      "unstructured": "Gordon VCormack Charles LAClarke andStephanBuettcher.Reciprocal rank fusion outperforms condorcet and individual rank learning methods. InProceedings of the 32nd International ACM SIGIR Conference on Research and Development in Information Retrieval pages758–759.ACM 2009."
+     },
+     {
+      "key": "e_1_2_1_18_1",
+      "unstructured": "RodrigoNogueira WeiYang KyunghyunCho andJimmyLin.Multi‐stage document ranking with BERT.arXiv preprint arXiv:1910.14424 2019.https://arxiv.org/abs/1910.14424."
+     },
+     {
+      "key": "e_1_2_1_19_1",
+      "unstructured": "OmarKhattab KeshavSanthanam Xiang LisaLi DavidHall PercyLiang ChristopherPotts andChristopher DManning.ColBERTv2: Effective and efficient retrieval via lightweight late interaction.arXiv preprint arXiv:2112.01488 Dec2022.https://arxiv.org/abs/2112.01488."
+     },
+     {
+      "key": "e_1_2_1_20_1",
+      "unstructured": "ThibaultFormal KritiPopat AmirVeyseh NilsReimers SylvieShi LucasFayoux ElliottChoi.Cohere rerank: Scalable retrieval with large language models.Cohere Blog 2023.https://cohere.com/blog/rerank. Accessed: 2026‐03‐04."
+     },
+     {
+      "key": "e_1_2_1_21_1",
+      "unstructured": "IliasChalkidis ManosFergadiotis ProdromosMalakasiotis NikolaosAletras andIonAndroutsopoulos.Legal‐BERT: The muppets straight out of law school.arXiv preprint arXiv:2010.02559 Oct2020.https://arxiv.org/abs/2010.02559."
+     },
+     {
+      "key": "e_1_2_1_22_1",
+      "doi-asserted-by": "publisher",
+      "DOI": "10.1093/bioinformatics/btz682"
+     },
+     {
+      "key": "e_1_2_1_23_1",
+      "unstructured": "VictorSanh LysandreDebut JulienChaumond andThomasWolf.DistilBERT a distilled version of BERT: Smaller faster cheaper and lighter.arXiv preprint arXiv:1910.01108 Oct2019.https://arxiv.org/abs/1910.01108."
+     },
+     {
+      "key": "e_1_2_1_24_1",
+      "unstructured": "XiaoqiJiao YichunYin LifengShang XinJiang XiaoChen LinlinLi FangWang andQunLiu.TinyBERT: Distilling BERT for natural language understanding.arXiv preprint arXiv:1909.10351 Sep2020.https://arxiv.org/abs/1909.10351."
+     }
+    ],
+    "container-title": [
+     "Advanced Retrieval‐Augmented Generation"
+    ],
+    "language": "en",
+    "link": [
+     {
+      "URL": "https://onlinelibrary.wiley.com/doi/pdf/10.1002/9781394374717.ch03",
+      "content-type": "application/pdf",
+      "content-version": "vor",
+      "intended-application": "text-mining"
+     },
+     {
+      "URL": "https://onlinelibrary.wiley.com/doi/pdf/10.1002/9781394374717.ch03",
+      "content-type": "unspecified",
+      "content-version": "vor",
+      "intended-application": "similarity-checking"
+     }
+    ],
+    "deposited": {
+     "date-parts": [
+      [
+       2026,
+       7,
+       22
+      ]
+     ],
+     "date-time": "2026-07-22T12:05:07Z",
+     "timestamp": 1784721907000
+    },
+    "score": 30.352528,
+    "resource": {
+     "primary": {
+      "URL": "https://onlinelibrary.wiley.com/doi/10.1002/9781394374717.ch03"
+     }
+    },
+    "issued": {
+     "date-parts": [
+      [
+       2026,
+       6,
+       30
+      ]
+     ]
+    },
+    "ISBN": [
+     "9781394374687",
+     "9781394374717"
+    ],
+    "references-count": 23,
+    "alternative-id": [
+     "10.1002/9781394374717.ch03",
+     "10.1002/9781394374717"
+    ],
+    "URL": "https://doi.org/10.1002/9781394374717.ch03",
+    "archive": [
+     "Portico"
+    ],
+    "relation": {
+     "is-part-of": [
+      {
+       "id-type": "doi",
+       "id": "https://doi.org/10.1002/9781394374717",
+       "asserted-by": "object"
+      }
+     ]
+    },
+    "published": {
+     "date-parts": [
+      [
+       2026,
+       6,
+       30
+      ]
+     ]
+    }
+   },
+   {
+    "institution": [
+     {
+      "name": "Front Matter"
+     }
+    ],
+    "indexed": {
+     "date-parts": [
+      [
+       2026,
+       9,
+       4
+      ]
+     ],
+     "date-time": "2026-09-04T13:19:14Z",
+     "timestamp": 1788527954590,
+     "version": "build-2803163510"
+    },
+    "posted": {
+     "date-parts": [
+      [
+       2024,
+       2,
+       27
+      ]
+     ]
+    },
+    "group-title": "Research Graph",
+    "reference-count": 0,
+    "publisher": "Front Matter",
+    "license": [
+     {
+      "start": {
+       "date-parts": [
+        [
+         2024,
+         2,
+         27
+        ]
+       ],
+       "date-time": "2024-02-27T00:00:00Z",
+       "timestamp": 1708992000000
+      },
+      "content-version": "vor",
+      "delay-in-days": 0,
+      "URL": "https://creativecommons.org/licenses/by/4.0/legalcode"
+     },
+     {
+      "start": {
+       "date-parts": [
+        [
+         2024,
+         2,
+         27
+        ]
+       ],
+       "date-time": "2024-02-27T00:00:00Z",
+       "timestamp": 1708992000000
+      },
+      "content-version": "tdm",
+      "delay-in-days": 0,
+      "URL": "https://creativecommons.org/licenses/by/4.0/legalcode"
+     }
+    ],
+    "content-domain": {
+     "domain": [],
+     "crossmark-restriction": false
+    },
+    "abstract": "<jats:p>&lt;strong&gt; How to efficiently retrieve information for different applications &lt;/strong&gt; Author Wenyi Pi (ORCID: 0009-0002-2884-2771) This article aims to explore various ways in which Retrieval-Augmented Generation (RAG) can be utilised to retrieve information and generate responses effectively within the dialogue system. The rationale behind utilising RAG as well as potential ways in which it can be employed effectively will be covered.</jats:p>",
+    "DOI": "10.59350/q2pq3-0fv85",
+    "type": "posted-content",
+    "created": {
+     "date-parts": [
+      [
+       2024,
+       2,
+       26
+      ]
+     ],
+     "date-time": "2024-02-26T20:14:16Z",
+     "timestamp": 1708978456000
+    },
+    "source": "Crossref",
+    "is-referenced-by-count": 0,
+    "title": [
+     "Efficient Information Retrieval and Response Generation with Retrieval-Augmented Generation (RAG)"
+    ],
+    "prefix": "10.59350",
+    "author": [
+     {
+      "ORCID": "https://orcid.org/0009-0002-2884-2771",
+      "authenticated-orcid": false,
+      "given": "Wenyi",
+      "family": "Pi",
+      "sequence": "first",
+      "affiliation": [
+       {
+        "id": [
+         {
+          "id": "https://ror.org/019wvm592",
+          "id-type": "ROR",
+          "asserted-by": "publisher"
+         }
+        ],
+        "name": "Australian National University"
+       }
+      ],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "member": "31795",
+    "link": [
+     {
+      "URL": "https://medium.com/@researchgraph/efficient-information-retrieval-and-response-generation-with-retrieval-augmented-generation-rag-e46c2282b7c2",
+      "content-type": "text/html",
+      "content-version": "vor",
+      "intended-application": "text-mining"
+     },
+     {
+      "URL": "https://api.rogue-scholar.org/posts/10.59350/q2pq3-0fv85.md",
+      "content-type": "text/plain",
+      "content-version": "vor",
+      "intended-application": "text-mining"
+     },
+     {
+      "URL": "https://rogue-scholar.org/api/records/0y888-xq064/files/10.59350_q2pq3-0fv85.pdf/content",
+      "content-type": "application/pdf",
+      "content-version": "vor",
+      "intended-application": "text-mining"
+     },
+     {
+      "URL": "https://api.rogue-scholar.org/posts/10.59350/q2pq3-0fv85.epub",
+      "content-type": "application/epub+zip",
+      "content-version": "vor",
+      "intended-application": "text-mining"
+     },
+     {
+      "URL": "https://api.rogue-scholar.org/posts/10.59350/q2pq3-0fv85.xml",
+      "content-type": "application/xml",
+      "content-version": "vor",
+      "intended-application": "text-mining"
+     }
+    ],
+    "deposited": {
+     "date-parts": [
+      [
+       2026,
+       9,
+       4
+      ]
+     ],
+     "date-time": "2026-09-04T12:45:32Z",
+     "timestamp": 1788525932000
+    },
+    "score": 29.876266,
+    "resource": {
+     "primary": {
+      "URL": "https://medium.com/@researchgraph/efficient-information-retrieval-and-response-generation-with-retrieval-augmented-generation-rag-e46c2282b7c2"
+     }
+    },
+    "issued": {
+     "date-parts": [
+      [
+       2024,
+       2,
+       27
+      ]
+     ]
+    },
+    "references-count": 0,
+    "version": {
+     "version": "v1"
+    },
+    "URL": "https://doi.org/10.59350/q2pq3-0fv85",
+    "relation": {
+     "is-version-of": [
+      {
+       "id-type": "doi",
+       "id": "10.59350/r9dj1-zkx52",
+       "asserted-by": "subject"
+      },
+      {
+       "id-type": "doi",
+       "id": "10.59350/r9dj1-zkx52",
+       "asserted-by": "object"
+      }
+     ],
+     "is-part-of": [
+      {
+       "id-type": "doi",
+       "id": "10.59350/researchgraph",
+       "asserted-by": "subject"
+      }
+     ]
+    },
+    "published": {
+     "date-parts": [
+      [
+       2024,
+       2,
+       27
+      ]
+     ]
+    },
+    "subtype": "blog"
+   }
+  ],
+  "items-per-page": 5,
+  "query": {
+   "start-index": 0,
+   "search-terms": "retrieval augmented generation"
+  }
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "total": 2,
+ "offset": 0,
+ "next": 2,
+ "data": [
+  {
+   "paperId": "58ed1fbaabe027345f7bb3a6312d41c5aac63e22",
+   "externalIds": {
+    "ArXiv": "2005.11401",
+    "DBLP": "conf/nips/LewisPPPKGKLYR020",
+    "CorpusId": 218869575
+   },
+   "url": "https://www.semanticscholar.org/paper/58ed1fbaabe027345f7bb3a6312d41c5aac63e22",
+   "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+   "abstract": "Large pre-trained language models have been shown to store factual knowledge in their parameters.",
+   "venue": "Neural Information Processing Systems",
+   "year": 2020,
+   "authors": [
+    {
+     "authorId": "145222654",
+     "name": "Patrick Lewis"
+    },
+    {
+     "authorId": "3439053",
+     "name": "Ethan Perez"
+    }
+   ],
+   "citationCount": 9876
+  },
+  {
+   "paperId": "46f9f7b8f88f72e12cbdb21e3311f995eb6e65c5",
+   "externalIds": {
+    "DOI": "10.48550/arXiv.2312.10997",
+    "CorpusId": 266359151
+   },
+   "url": "https://www.semanticscholar.org/paper/46f9f7b8f88f72e12cbdb21e3311f995eb6e65c5",
+   "title": "Retrieval-Augmented Generation for Large Language Models: A Survey",
+   "abstract": null,
+   "venue": "arXiv.org",
+   "year": 2023,
+   "authors": [
+    {
+     "authorId": "1",
+     "name": "Yunfan Gao"
+    }
+   ],
+   "citationCount": null
+  }
+ ]
+}

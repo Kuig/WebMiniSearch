@@ -1,0 +1,12 @@
+{
+    "default_sources": ["duckduckgo", "brave", "mojeek", "startpage", "wikipedia"],
+    "max_results": 10,
+    "rrf_k": 60,
+    "source_weights": {},
+    "timeout": 20,
+    "max_retries": 2,
+    "max_workers": 8,
+    "region": "us-en",
+    "safesearch": "moderate",
+    "wikipedia_language": "en"
+}

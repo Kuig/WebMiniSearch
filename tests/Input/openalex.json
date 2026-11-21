@@ -1,0 +1,335 @@
+{
+ "meta": {
+  "count": 229692
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W4410705984",
+   "doi": "https://doi.org/10.18653/2026.findings-aacl.151",
+   "display_name": "Corrective Retrieval Augmented Generation",
+   "publication_year": 2026,
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.18653/2026.findings-aacl.151",
+    "raw_source_name": "Findings of the Association for Computational Linguistics: IJCNLP-AACL 2026",
+    "source": null
+   },
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Shi-Qi Yan"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Jia-Chen Gu"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Yun Zhu"
+     }
+    }
+   ],
+   "abstract_inverted_index": {
+    "Large": [
+     0
+    ],
+    "language": [
+     1
+    ],
+    "models": [
+     2
+    ],
+    "(LLMs)": [
+     3
+    ],
+    "inevitably": [
+     4
+    ],
+    "exhibit": [
+     5
+    ],
+    "hallucinations": [
+     6
+    ],
+    "since": [
+     7
+    ],
+    "the": [
+     8,
+     18,
+     36
+    ],
+    "accuracy": [
+     9
+    ],
+    "of": [
+     10,
+     38
+    ],
+    "generated": [
+     11
+    ],
+    "texts": [
+     12
+    ],
+    "cannot": [
+     13
+    ],
+    "be": [
+     14
+    ],
+    "secured": [
+     15
+    ],
+    "solely": [
+     16
+    ],
+    "by": [
+     17
+    ],
+    "parametric": [
+     19
+    ],
+    "knowledge": [
+     20
+    ],
+    "they": [
+     21
+    ],
+    "encapsulate.Although": [
+     22
+    ],
+    "retrieval-augmented": [
+     23
+    ],
+    "generation": [
+     24
+    ],
+    "(RAG)": [
+     25
+    ],
+    "is": [
+     26
+    ],
+    "a": [
+     27
+    ],
+    "practicable": [
+     28
+    ],
+    "complement": [
+     29
+    ],
+    "to": [
+     30
+    ],
+    "LLMs,": [
+     31
+    ],
+    "it": [
+     32
+    ],
+    "relies": [
+     33
+    ],
+    "heavily": [
+     34
+    ],
+    "on": [
+     35
+    ],
+    "relevance": [
+     37
+    ],
+    "retrieved": [
+     39
+    ]
+   },
+   "cited_by_count": 42
+  },
+  {
+   "id": "https://openalex.org/W4416379250",
+   "doi": "https://doi.org/10.1145/3777378",
+   "display_name": "Graph Retrieval-Augmented Generation: A Survey",
+   "publication_year": 2025,
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.1145/3777378",
+    "raw_source_name": "ACM Transactions on Information Systems",
+    "source": {
+     "display_name": "ACM Transactions on Information Systems"
+    }
+   },
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Boci Peng"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Yun Zhu"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Yongchao Liu"
+     }
+    }
+   ],
+   "abstract_inverted_index": {
+    "Recently,": [
+     0
+    ],
+    "Retrieval-Augmented": [
+     1
+    ],
+    "Generation": [
+     2
+    ],
+    "(RAG)": [
+     3
+    ],
+    "has": [
+     4
+    ],
+    "achieved": [
+     5
+    ],
+    "remarkable": [
+     6
+    ],
+    "success": [
+     7
+    ],
+    "in": [
+     8
+    ],
+    "addressing": [
+     9
+    ],
+    "the": [
+     10
+    ],
+    "challenges": [
+     11
+    ],
+    "of": [
+     12,
+     37
+    ],
+    "Large": [
+     13
+    ],
+    "Language": [
+     14
+    ],
+    "Models": [
+     15
+    ],
+    "(LLMs)": [
+     16
+    ],
+    "without": [
+     17
+    ],
+    "necessitating": [
+     18
+    ],
+    "retraining.": [
+     19
+    ],
+    "By": [
+     20
+    ],
+    "referencing": [
+     21
+    ],
+    "an": [
+     22
+    ],
+    "external": [
+     23
+    ],
+    "knowledge": [
+     24
+    ],
+    "base,": [
+     25
+    ],
+    "RAG": [
+     26
+    ],
+    "refines": [
+     27
+    ],
+    "LLM": [
+     28
+    ],
+    "outputs,": [
+     29
+    ],
+    "effectively": [
+     30
+    ],
+    "mitigating": [
+     31
+    ],
+    "issues": [
+     32
+    ],
+    "such": [
+     33
+    ],
+    "as": [
+     34
+    ],
+    "“hallucination,”": [
+     35
+    ],
+    "lack": [
+     36
+    ],
+    "domain-specific": [
+     38
+    ],
+    "knowledge,": [
+     39
+    ]
+   },
+   "cited_by_count": 7
+  },
+  {
+   "id": "https://openalex.org/W4406771321",
+   "doi": "https://doi.org/10.1007/978-981-96-1024-2_8",
+   "display_name": "Evaluation of Retrieval-Augmented Generation: A Survey",
+   "publication_year": 2025,
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.1007/978-981-96-1024-2_8",
+    "raw_source_name": "Communications in Computer and Information Science",
+    "source": {
+     "display_name": "Communications in computer and information science"
+    }
+   },
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Hao Yu"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Aoran Gan"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Kai Zhang"
+     }
+    }
+   ],
+   "abstract_inverted_index": null,
+   "cited_by_count": 0
+  }
+ ]
+}

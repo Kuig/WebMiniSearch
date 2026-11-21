@@ -1,0 +1,173 @@
+"""Data models: raw hits, fused results, and the search report."""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+
+
+@dataclass
+class SearchHit:
+    """One result as returned by one source for one query.
+
+    Attributes:
+        title: Result title.
+        url: Result URL.
+        snippet: Short description or abstract excerpt.
+        doi: DOI, lowercase, when the source reports one.
+        arxiv_id: arXiv identifier without version, when known.
+        authors: Author names, for scholarly sources.
+        year: Publication year, for scholarly sources.
+        venue: Journal, conference or archive name.
+        citation_count: Citations as counted by the source, when it reports them.
+        source: Name of the source that returned the hit.
+        query: The query that produced the hit.
+        rank: 1-based position in the source's list for that query.
+    """
+
+    title: str
+    url: str
+    snippet: str = ""
+    doi: str | None = None
+    arxiv_id: str | None = None
+    authors: list[str] = field(default_factory=list)
+    year: int | None = None
+    venue: str | None = None
+    citation_count: int | None = None
+    source: str = ""
+    query: str = ""
+    rank: int = 0
+
+
+@dataclass
+class QueryRanking:
+    """How one fused result placed for one query.
+
+    Attributes:
+        query: The query.
+        fused_rank: 1-based rank after fusing that query's lists.
+        score: Fusion score over that query's lists.
+        source_ranks: Rank in each source's list where the result appeared.
+    """
+
+    query: str
+    fused_rank: int
+    score: float
+    source_ranks: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class RankedResult:
+    """A document after deduplication and rank fusion.
+
+    Attributes:
+        key: Stable identity: ``doi:...``, ``arxiv:...`` or ``url:...``.
+        global_rank: 1-based rank over every list of every query.
+        score: Fusion score over every list.
+        title: Title from the best-ranked occurrence.
+        url: URL from the best-ranked occurrence.
+        snippet: Snippet from the best-ranked occurrence, or the longest available.
+        appearances: Number of (query, source) lists the result appears in.
+        sources: Sources that returned it, in the order the search named them.
+        per_query: Placement for each query where it appeared.
+        urls: Every distinct URL the occurrences pointed at.
+        doi: DOI, when any occurrence carried one.
+        arxiv_id: arXiv identifier, when any occurrence carried one.
+        authors: Authors, from the first occurrence that listed them.
+        year: Publication year, from the first occurrence that had it.
+        venue: Venue, from the first occurrence that had it.
+        citation_count: Highest citation count any source reported; not used for ranking.
+    """
+
+    key: str
+    global_rank: int
+    score: float
+    title: str
+    url: str
+    snippet: str
+    appearances: int
+    sources: list[str]
+    per_query: list[QueryRanking]
+    urls: list[str] = field(default_factory=list)
+    doi: str | None = None
+    arxiv_id: str | None = None
+    authors: list[str] = field(default_factory=list)
+    year: int | None = None
+    venue: str | None = None
+    citation_count: int | None = None
+
+
+@dataclass
+class SourceFailure:
+    """A (query, source) request that produced no list.
+
+    Attributes:
+        source: The source name.
+        query: The query.
+        error: Human-readable reason.
+    """
+
+    source: str
+    query: str
+    error: str
+
+
+@dataclass
+class SourceInfo:
+    """Description of a search source.
+
+    Attributes:
+        name: Source name, as passed to a search.
+        kind: ``web``, ``encyclopedia`` or ``academic``.
+        description: What the source searches.
+        upstream: Where the results really come from, for web engines that
+            resell another index (for example DuckDuckGo serves Bing results).
+        available: Whether the source can be used with the installed packages.
+        note: Why it is unavailable, or the state of its API key.
+    """
+
+    name: str
+    kind: str
+    description: str
+    upstream: str
+    available: bool
+    note: str = ""
+
+
+@dataclass
+class SearchReport:
+    """Outcome of a search.
+
+    Attributes:
+        queries: The queries, deduplicated, in order.
+        sources: The sources searched, in order.
+        results: Fused results, best first.
+        failures: Requests that failed; the other lists are still fused.
+        lists_total: Number of (query, source) requests.
+        lists_ok: Number of requests that returned a list (possibly empty).
+        rrf_k: Fusion constant used.
+        max_results: Results requested per list.
+    """
+
+    queries: list[str]
+    sources: list[str]
+    results: list[RankedResult]
+    failures: list[SourceFailure]
+    lists_total: int
+    lists_ok: int
+    rrf_k: int
+    max_results: int
+
+    def to_dict(self) -> dict:
+        """Return the report as plain JSON-serialisable data."""
+        return asdict(self)
+
+    def to_json(self, indent: int = 2) -> str:
+        """Serialise the report to JSON.
+
+        Args:
+            indent: Indentation width.
+
+        Returns:
+            The report as a JSON string.
+        """
+        return json.dumps(self.to_dict(), indent=indent, ensure_ascii=False)

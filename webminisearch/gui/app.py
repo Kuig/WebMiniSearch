@@ -1,0 +1,213 @@
+"""Streamlit interface: settings in the sidebar, queries and ranked results in the main area."""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pandas as pd
+import streamlit as st
+
+from webminisearch import engine, logger
+from webminisearch.config import SAFESEARCH_LEVELS, SearchConfig, config_path
+from webminisearch.models import SearchReport, SourceInfo
+from webminisearch.render import format_ranks, render_markdown
+from webminisearch.sources import list_sources, resolve_sources
+
+logger.set_backend("streamlit")
+st.set_page_config(page_title="WebMiniSearch", page_icon=":material/travel_explore:", layout="wide")
+
+
+def _default_sources(config: SearchConfig, available: list[str]) -> list[str]:
+    try:
+        names = [s.name for s in resolve_sources(config.default_sources)]
+    except ValueError:
+        return []
+    return [n for n in names if n in available]
+
+
+_SETTING_FIELDS = ("max_results", "rrf_k", "timeout", "max_retries", "max_workers",
+                   "region", "safesearch", "wikipedia_language")
+"""Settings edited by one sidebar widget each, under a session-state key of the same name."""
+
+
+def _sidebar_config(base: SearchConfig, available: list[str]) -> SearchConfig:
+    """Build the configuration the sidebar describes, used both to search and to save.
+
+    Weights equal to 1.0 are left out, and weights of sources not available
+    here are kept from the loaded configuration.
+    """
+    weights = dict(base.source_weights)
+    for name in available:
+        weights[name] = float(st.session_state[f"weight_{name}"])
+    return replace(
+        base,
+        default_sources=list(st.session_state.sources),
+        source_weights={name: w for name, w in weights.items() if w != 1.0},
+        **{name: st.session_state[name] for name in _SETTING_FIELDS},
+    )
+
+
+def _source_label(info: SourceInfo) -> str:
+    details = []
+    if info.upstream != info.name:
+        details.append(f"{info.upstream} results")
+    if info.note:
+        details.append(info.note)
+    return f"{info.name} ({'; '.join(details)})" if details else info.name
+
+
+def _global_table(report: SearchReport) -> pd.DataFrame:
+    return pd.DataFrame([
+        {
+            "rank": r.global_rank,
+            "title": r.title,
+            "url": r.url,
+            "score": r.score,
+            "lists": f"{r.appearances}/{report.lists_ok}",
+            "citations": r.citation_count,
+            "sources": r.sources,
+            "ranks": format_ranks(r, report.queries),
+        }
+        for r in report.results
+    ])
+
+
+def _query_table(report: SearchReport, query: str) -> pd.DataFrame:
+    rows = []
+    for r in report.results:
+        ranking = next((q for q in r.per_query if q.query == query), None)
+        if ranking is None:
+            continue
+        row = {"rank": ranking.fused_rank, "title": r.title, "url": r.url, "score": ranking.score}
+        row.update({source: ranking.source_ranks.get(source) for source in report.sources})
+        rows.append(row)
+    return pd.DataFrame(rows).sort_values("rank") if rows else pd.DataFrame()
+
+
+_COLUMNS = {
+    "rank": st.column_config.NumberColumn("Rank", width="small"),
+    "title": st.column_config.TextColumn("Title", width="large"),
+    "url": st.column_config.LinkColumn("Link", width="medium"),
+    "score": st.column_config.NumberColumn("Score", format="%.4f", width="small"),
+    "lists": st.column_config.TextColumn("Lists", width="small"),
+    "citations": st.column_config.NumberColumn("Citations", width="small"),
+    "sources": st.column_config.ListColumn("Sources"),
+    "ranks": st.column_config.TextColumn("Ranks per query and source", width="large"),
+}
+
+config = SearchConfig.load()
+infos = list_sources(config)
+info_by_name = {i.name: i for i in infos}
+available = [i.name for i in infos if i.available]
+
+st.session_state.setdefault("report", None)
+st.session_state.setdefault("error", None)
+st.session_state.setdefault("queries", "")
+st.session_state.setdefault("sources", _default_sources(config, available))
+for field_name in _SETTING_FIELDS:
+    st.session_state.setdefault(field_name, getattr(config, field_name))
+for name in available:
+    st.session_state.setdefault(f"weight_{name}", float(config.source_weights.get(name, 1.0)))
+
+with st.sidebar:
+    st.header("Settings")
+    st.multiselect(
+        "Sources", options=available, format_func=lambda n: _source_label(info_by_name[n]), key="sources",
+        help="Each source is queried with every query.",
+    )
+    st.number_input("Results per source and query", min_value=1, max_value=100, key="max_results")
+    st.number_input(
+        "Fusion constant k", min_value=0, max_value=1000, key="rrf_k",
+        help="Score = sum of weight / (k + rank). Larger k rewards agreement between lists; "
+             "smaller k gives top positions more weight.",
+    )
+    with st.expander("Source weights"):
+        for name in available:
+            st.number_input(name, min_value=0.0, max_value=10.0, step=0.1, key=f"weight_{name}")
+    with st.expander("Network and region"):
+        st.number_input("Timeout (seconds)", min_value=1, max_value=600, key="timeout")
+        st.number_input("Retries", min_value=0, max_value=10, key="max_retries",
+                        help="Retries on rate limits and server errors. Some sources require more and get them anyway.")
+        st.number_input("Parallel requests", min_value=1, max_value=64, key="max_workers")
+        st.text_input("Region", key="region", help="Web engine region, such as us-en, uk-en or it-it.")
+        st.segmented_control("Safe search", options=list(SAFESEARCH_LEVELS), required=True, key="safesearch")
+        st.text_input("Wikipedia language", key="wikipedia_language", help="Language edition, such as en or it.")
+    if st.button("Save settings", icon=":material/save:", key="save_settings", width="stretch"):
+        try:
+            to_save = _sidebar_config(config, available)
+            to_save.validate()
+            st.toast(f"Settings saved to {to_save.save(config_path())}", icon=":material/check:")
+        except Exception as exc:
+            st.error(f"Settings not saved: {exc}")
+
+st.title("WebMiniSearch")
+st.text_area("Queries, one per line", key="queries", height=120,
+             placeholder="retrieval augmented generation\nRAG survey")
+
+if st.button("Search", type="primary", icon=":material/search:", key="search"):
+    queries = [line for line in st.session_state.queries.splitlines() if line.strip()]
+    if not queries:
+        st.session_state.report, st.session_state.error = None, "Enter at least one query."
+    elif not st.session_state.sources:
+        st.session_state.report, st.session_state.error = None, "Select at least one source."
+    else:
+        run_config = _sidebar_config(config, available)
+        with st.status("Searching", expanded=False) as status:
+            try:
+                st.session_state.report = engine.search(queries, run_config.default_sources, config=run_config)
+                st.session_state.error = None
+                status.update(label="Search complete", state="complete")
+            except Exception as exc:
+                st.session_state.report, st.session_state.error = None, str(exc)
+                status.update(label="Search failed", state="error")
+
+if st.session_state.error:
+    st.error(st.session_state.error)
+
+report: SearchReport | None = st.session_state.report
+if report is not None:
+    with st.container(horizontal=True):
+        st.metric("Results", len(report.results), border=True)
+        st.metric("Lists returned", f"{report.lists_ok}/{report.lists_total}", border=True)
+        st.metric("Queries", len(report.queries), border=True)
+
+    if report.failures:
+        st.warning(
+            "\n".join(f"- `{f.source}` for `{f.query}`: {f.error}" for f in report.failures),
+            title=f"{len(report.failures)} request(s) failed; the other lists are still ranked",
+        )
+
+    with st.container(horizontal=True):
+        st.download_button("Download JSON", report.to_json(), file_name="search_report.json",
+                           mime="application/json", icon=":material/download:", on_click="ignore")
+        st.download_button("Download Markdown", render_markdown(report), file_name="search_report.md",
+                           mime="text/markdown", icon=":material/download:", on_click="ignore")
+
+    labels = ["Global ranking", *(f"q{i}: {q}" for i, q in enumerate(report.queries, start=1))]
+    tabs = st.tabs(labels)
+    with tabs[0]:
+        if report.results:
+            st.dataframe(_global_table(report), column_config=_COLUMNS, hide_index=True,
+                         alt="Results ranked over every query and source")
+            st.subheader("Details")
+            for r in report.results:
+                with st.expander(f"{r.global_rank}. {r.title}"):
+                    st.markdown(f"[{r.url}]({r.url})")
+                    citations = f"{r.citation_count} citations" if r.citation_count is not None else ""
+                    meta = [p for p in (", ".join(r.authors[:5]), r.venue, str(r.year) if r.year else "",
+                                        citations, f"DOI {r.doi}" if r.doi else "") if p]
+                    if meta:
+                        st.caption(" · ".join(meta))
+                    if r.snippet:
+                        st.text(r.snippet)
+                    st.caption(f"Score {r.score:.4f} · {format_ranks(r, report.queries)}")
+        else:
+            st.info("No results.")
+    for tab, query in zip(tabs[1:], report.queries):
+        with tab:
+            table = _query_table(report, query)
+            if table.empty:
+                st.info("No results for this query.")
+            else:
+                source_columns = {s: st.column_config.NumberColumn(s, width="small") for s in report.sources}
+                st.dataframe(table, column_config={**_COLUMNS, **source_columns}, hide_index=True,
+                             alt=f"Results ranked for the query {query}")

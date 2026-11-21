@@ -1,0 +1,168 @@
+"""Common interface of every search source."""
+from __future__ import annotations
+
+import html
+import re
+from abc import ABC, abstractmethod
+from typing import Any
+
+from webminisearch._net import USER_AGENT, HttpError, Throttle, get, get_json
+from webminisearch.config import SearchConfig
+from webminisearch.models import SearchHit
+
+SNIPPET_MAX_CHARS = 500
+_INLINE_TAG_RE = re.compile(r"</?(?:span|b|i|em|strong|sup|sub|a|mark|u)(?:\s[^>]*)?>", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+_SPACE_RE = re.compile(r"\s+")
+
+
+class SourceError(RuntimeError):
+    """A source could not produce a result list for a query."""
+
+
+def clean_text(value: str | None, max_chars: int | None = None) -> str:
+    """Strip markup, unescape entities and collapse whitespace.
+
+    Entities are decoded before tags are removed, because some APIs return
+    escaped markup (``&lt;b&gt;``). Inline tags vanish without a trace, so a
+    highlighted word stays attached to its neighbours; block tags become a space.
+
+    Args:
+        value: Text that may contain HTML or JATS tags.
+        max_chars: Clip to this many characters, ending with an ellipsis.
+
+    Returns:
+        Plain single-line text.
+    """
+    if not value:
+        return ""
+    text = _TAG_RE.sub(" ", _INLINE_TAG_RE.sub("", html.unescape(value)))
+    text = _SPACE_RE.sub(" ", text).strip()
+    if max_chars is not None and len(text) > max_chars:
+        text = text[: max_chars - 1].rstrip() + "…"
+    return text
+
+
+def parse_year(value: Any) -> int | None:
+    """Read a four-digit year from an int or a date-like string.
+
+    Args:
+        value: An int year, or a string starting with ``YYYY``.
+
+    Returns:
+        The year, or ``None``.
+    """
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and re.match(r"^\d{4}", value):
+        return int(value[:4])
+    return None
+
+
+_CHALLENGE_MARKERS = (
+    "captcha", "complete this challenge", "complete the following challenge",
+    "unusual traffic", "are you a robot", "verifying your request", "bots use duckduckgo",
+)
+
+
+def raise_unreadable_page(page: str) -> None:
+    """Explain why a scraped results page yielded no hits.
+
+    A real web query practically never has zero hits, so an empty first page
+    is either a bot challenge or a page layout the parser no longer knows.
+
+    Args:
+        page: The page body.
+
+    Raises:
+        SourceError: Always, naming the likely cause.
+    """
+    lowered = page.lower()
+    if any(marker in lowered for marker in _CHALLENGE_MARKERS):
+        raise SourceError("blocked by a bot challenge (captcha)")
+    raise SourceError("no results could be read from the page (blocked, or the page layout changed)")
+
+
+def parse_count(value: Any) -> int | None:
+    """Read a non-negative count, such as a citation count.
+
+    Args:
+        value: An int, or a string of digits.
+
+    Returns:
+        The count, or ``None`` when the source gave none.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+class Source(ABC):
+    """A search backend that turns a query into a ranked list of hits.
+
+    Attributes:
+        name: Name used to select the source.
+        kind: ``web``, ``encyclopedia`` or ``academic``.
+        description: One-line description.
+        upstream: Where the results actually come from.
+        key_field: :class:`SearchConfig` field holding an optional API key.
+        min_interval: Seconds between requests the source asks for.
+        min_retries: Retries the source asks for, whatever ``max_retries`` says.
+        throttle: Spacing and serialisation of the requests to this source.
+    """
+
+    name: str
+    kind: str
+    description: str
+    upstream: str
+    key_field: str | None = None
+    min_interval: float = 0.0
+    min_retries: int = 0
+
+    def __init__(self) -> None:
+        self.throttle = Throttle(self.min_interval)
+
+    def unavailable_reason(self) -> str | None:
+        """Return why the source cannot be used, or ``None`` when it can."""
+        return None
+
+    @abstractmethod
+    def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
+        """Run one query.
+
+        Args:
+            query: The query text.
+            max_results: Maximum number of hits to return.
+            config: Search settings, API keys included.
+
+        Returns:
+            Hits in the source's own order; source, query and rank are filled
+            in by the caller.
+
+        Raises:
+            SourceError: When the source refuses or fails the request.
+        """
+
+    def retries(self, config: SearchConfig) -> int:
+        """Return the retries to use: the configured ones, but never fewer than the source requires."""
+        return max(config.max_retries, self.min_retries)
+
+    def _get_json(self, url: str, params: dict[str, Any], config: SearchConfig,
+                  headers: dict[str, str] | None = None) -> Any:
+        try:
+            return get_json(url, params, headers=headers, timeout=config.timeout,
+                            max_retries=self.retries(config))
+        except HttpError as exc:
+            raise SourceError(str(exc)) from exc
+
+    def _get(self, url: str, params: dict[str, Any], config: SearchConfig,
+             user_agent: str = USER_AGENT) -> bytes:
+        try:
+            return get(url, params, timeout=config.timeout, max_retries=self.retries(config),
+                       user_agent=user_agent)
+        except HttpError as exc:
+            raise SourceError(str(exc)) from exc

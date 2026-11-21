@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "webminisearch"
+version = "0.1.0"
+description = "WebMiniSearch: minimal multi-source search (web engines, Wikipedia, academic indexes) with per-list and fused global ranking."
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "Kuig", email = "kuig.music@gmail.com" }
+]
+requires-python = ">=3.10"
+dependencies = [
+    "ddgs>=9.16,<10",
+    "mcp>=2.3,<3",
+    "streamlit",
+    "truststore>=0.9.1",
+    "certifi>=2024.7.4",
+]
+keywords = ["search", "web-search", "metasearch", "duckduckgo", "wikipedia", "arxiv", "semantic-scholar", "openalex", "crossref", "rank-fusion", "mcp", "streamlit"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+]
+
+[project.urls]
+Homepage = "https://github.com/Kuig/WebMiniSearch"
+Repository = "https://github.com/Kuig/WebMiniSearch"
+"Bug Tracker" = "https://github.com/Kuig/WebMiniSearch/issues"
+
+[project.scripts]
+webminisearch = "webminisearch.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["webminisearch*"]
