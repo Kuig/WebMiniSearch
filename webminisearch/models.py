@@ -141,8 +141,18 @@ class SourceInfo:
         description: What the source searches.
         upstream: Where the results really come from, for web engines that
             resell another index (for example DuckDuckGo serves Bing results).
-        available: Whether the source can be used with the installed packages.
-        note: Why it is unavailable, or the state of its API key.
+        available: Whether the installed packages support the source. It can
+            still lack a required API key: see ``usable``.
+        note: Why it is unavailable, or the state of its API key, for people.
+        usable: Whether a search will try it now: available, and its API key
+            set when it needs one.
+        key_required: Whether it cannot work without an API key.
+        key_set: Whether its API key is set; ``None`` when it takes no key.
+        billed: Whether every query is a paid call.
+        default_weight: Its own fusion weight.
+        weight: The fusion weight a search uses: ``source_weights`` or the default.
+        in_default: Whether it is searched when no sources are given.
+        groups: The groups that contain it.
     """
 
     name: str
@@ -151,6 +161,14 @@ class SourceInfo:
     upstream: str
     available: bool
     note: str = ""
+    usable: bool = False
+    key_required: bool = False
+    key_set: bool | None = None
+    billed: bool = False
+    default_weight: float = 1.0
+    weight: float = 1.0
+    in_default: bool = False
+    groups: list[str] = field(default_factory=list)
 
 
 @dataclass

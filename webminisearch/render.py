@@ -1,7 +1,9 @@
-"""Markdown rendering of a search report and of the source list."""
+"""Markdown rendering of a search report, and Markdown or JSON rendering of the source list."""
 from __future__ import annotations
 
+import json
 import urllib.parse
+from dataclasses import asdict
 
 from webminisearch.models import AiAnswer, RankedResult, SearchReport, SourceInfo
 
@@ -107,12 +109,19 @@ def render_markdown(report: SearchReport) -> str:
     return "\n".join(lines)
 
 
+def _listed_groups(infos: list[SourceInfo], groups: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Restrict the groups to the listed sources, dropping the groups left empty."""
+    listed = {info.name for info in infos}
+    restricted = {name: [m for m in members if m in listed] for name, members in groups.items()}
+    return {name: members for name, members in restricted.items() if members}
+
+
 def render_sources(infos: list[SourceInfo], groups: dict[str, list[str]]) -> str:
     """Render the source list as Markdown.
 
     Args:
         infos: Source descriptions.
-        groups: Group names and their members.
+        groups: Group names and their members; only the listed sources are shown.
 
     Returns:
         Markdown text.
@@ -122,5 +131,20 @@ def render_sources(infos: list[SourceInfo], groups: dict[str, list[str]]) -> str
         lines.append(f"| `{info.name}` | {info.kind} | {info.upstream} | "
                      f"{'yes' if info.available else 'no'} | {_cell(info.note)} |")
     lines += ["", "Groups:"]
-    lines += [f"- `{name}`: {', '.join(members)}" for name, members in groups.items()]
+    lines += [f"- `{name}`: {', '.join(members)}" for name, members in _listed_groups(infos, groups).items()]
     return "\n".join(lines) + "\n"
+
+
+def render_sources_json(infos: list[SourceInfo], groups: dict[str, list[str]], indent: int = 2) -> str:
+    """Serialise the source list to JSON: ``{"sources": [...], "groups": {...}}``.
+
+    Args:
+        infos: Source descriptions, one object each with every ``SourceInfo`` field.
+        groups: Group names and their members; only the listed sources are kept.
+        indent: Indentation width.
+
+    Returns:
+        The JSON text.
+    """
+    data = {"sources": [asdict(info) for info in infos], "groups": _listed_groups(infos, groups)}
+    return json.dumps(data, indent=indent, ensure_ascii=False)

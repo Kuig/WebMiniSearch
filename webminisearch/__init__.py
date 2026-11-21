@@ -24,8 +24,8 @@ from webminisearch.models import (
     SourceFailure,
     SourceInfo,
 )
-from webminisearch.render import render_markdown, render_sources
-from webminisearch.sources import GROUPS, list_sources
+from webminisearch.render import render_markdown, render_sources, render_sources_json
+from webminisearch.sources import GROUPS, list_sources, usable_sources
 
 __all__ = [
     "GROUPS",
@@ -41,5 +41,7 @@ __all__ = [
     "load_secrets",
     "render_markdown",
     "render_sources",
+    "render_sources_json",
     "search",
+    "usable_sources",
 ]

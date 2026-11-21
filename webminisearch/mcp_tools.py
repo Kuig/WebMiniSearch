@@ -66,17 +66,30 @@ def register_tools(mcp: object) -> None:
         return _run(call)
 
     @mcp.tool()
-    def webminisearch_list_sources() -> str:
-        """List the available search sources and source groups.
+    def webminisearch_list_sources(output_format: str = "markdown", usable_only: bool = False) -> str:
+        """List the search sources and source groups, with availability and API key state.
+
+        Args:
+            output_format: 'markdown' for a table of sources followed by the groups,
+                or 'json' for {"sources": [...], "groups": {...}}. Each JSON source has
+                name, kind, description, upstream (where results come from), available
+                (supported by the installed packages), usable (a search would try it now:
+                available, and its API key set if it needs one), note, key_required,
+                key_set (null when it takes no key), billed (every query is a paid call),
+                default_weight, weight (fusion weight in use), in_default (searched when
+                no sources are given) and groups.
+            usable_only: List only the usable sources; groups keep only those members.
 
         Returns:
-            A Markdown table of sources (kind, where results come from,
-            availability, API key state) followed by the groups.
+            The source list in the requested format.
         """
         def call() -> str:
-            from webminisearch.render import render_sources
+            from webminisearch.render import render_sources, render_sources_json
             from webminisearch.sources import GROUPS, list_sources
 
-            return render_sources(list_sources(), GROUPS)
+            if output_format not in OUTPUT_FORMATS:
+                raise ValueError(f"output_format must be one of {', '.join(OUTPUT_FORMATS)}")
+            infos = list_sources(usable_only=usable_only)
+            return render_sources_json(infos, GROUPS) if output_format == "json" else render_sources(infos, GROUPS)
 
         return _run(call)

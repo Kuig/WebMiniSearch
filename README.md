@@ -106,7 +106,12 @@ The Semantic Scholar and OpenAlex keys are optional; the Google key is needed on
 webminisearch search "retrieval augmented generation" "RAG survey" --sources web academic --max-results 5
 webminisearch search "rank fusion" --sources wikipedia arxiv --format json --output report.json
 webminisearch sources
+webminisearch sources --format json --usable-only
 ```
+
+`webminisearch sources` lists the sources, their availability and API key state, and the groups. `--format json` prints the same data as JSON (the fields of `SourceInfo`, see [API Reference](#api-reference)), and `--usable-only` keeps only the sources a search would try now.
+
+`search` flags:
 
 | Flag | Meaning |
 |---|---|
@@ -146,7 +151,7 @@ The Markdown report opens with a ranking table, followed by the details of each 
 | Tool | Purpose |
 |---|---|
 | `webminisearch_search(queries, sources=None, max_results=None, output_format="markdown")` | Run the queries and return the ranked report (`markdown` or `json`) |
-| `webminisearch_list_sources()` | List sources, groups, availability and API key state |
+| `webminisearch_list_sources(output_format="markdown", usable_only=False)` | List sources, groups, availability and API key state (`markdown` or `json`); `usable_only` keeps only the sources a search would try now |
 
 A search where every source fails is reported as a tool error. The Markdown report includes the AI answers when `google_ai` is searched.
 
@@ -159,6 +164,16 @@ report = search(["retrieval augmented generation", "RAG survey"], sources=["acad
 for result in report.results[:5]:
     print(result.global_rank, f"{result.score:.4f}", result.title, result.url)
 print(render_markdown(report))
+```
+
+To find out which sources can be searched right now:
+
+```python
+from webminisearch import list_sources, usable_sources
+
+print(usable_sources())                  # ['duckduckgo', 'brave', ..., 'europe_pmc']
+for info in list_sources():
+    print(info.name, info.kind, info.usable, info.key_set, info.billed)
 ```
 
 #### API Reference
@@ -176,8 +191,23 @@ Loads the settings and merges in the API keys. Override fields with `dataclasses
 `SearchConfig.save(path=None) -> Path`
 Writes the settings, without the API keys, to `config.json` (or `path`) and returns the path written.
 
-`list_sources(config=None) -> list[SourceInfo]`
-Describes every source: kind, where its results come from, availability, API key state.
+`list_sources(config=None, usable_only=False) -> list[SourceInfo]`
+Describes every source, in registry order; `usable_only` keeps only the sources a search would try now. `config` supplies the API keys, `default_sources` and `source_weights`; `None` loads them. Each `SourceInfo` has:
+- `name`, `kind` (`web`, `encyclopedia`, `academic` or `ai`), `description`, `upstream` (where the results really come from);
+- `available`: the installed packages support it;
+- `usable`: available, and its API key set if it needs one;
+- `key_required`, `key_set` (`None` when the source takes no key);
+- `billed`: every query is a paid call (`google_ai`);
+- `default_weight` and `weight`, the fusion weight in use;
+- `in_default`: searched when no sources are given;
+- `groups`: the groups that contain it;
+- `note`: a readable summary of availability and key state.
+
+`usable_sources(config=None) -> list[str]`
+The names of the usable sources, ready to pass to `search(..., sources=...)`.
+
+`render_sources(infos, groups) -> str`, `render_sources_json(infos, groups) -> str`
+Render a source list (with `GROUPS`) as Markdown, or as JSON `{"sources": [...], "groups": {...}}`. Groups keep only the listed sources.
 
 `render_markdown(report) -> str`, `SearchReport.to_json() -> str`
 Render a report as Markdown or JSON.

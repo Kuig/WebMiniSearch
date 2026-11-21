@@ -106,7 +106,7 @@ class Source(ABC):
 
     Attributes:
         name: Name used to select the source.
-        kind: ``web``, ``encyclopedia`` or ``academic``.
+        kind: ``web``, ``encyclopedia``, ``academic`` or ``ai``.
         description: One-line description.
         upstream: Where the results actually come from.
         key_field: :class:`SearchConfig` field holding the source's API key.
@@ -116,6 +116,7 @@ class Source(ABC):
         keeps_all_results: Keep every hit even beyond ``max_results``, for
             sources whose hits are already paid for in full.
         default_weight: Fusion weight when ``source_weights`` does not set one.
+        billed: Whether every query is a paid call.
         throttle: Spacing and serialisation of the requests to this source.
     """
 
@@ -129,6 +130,7 @@ class Source(ABC):
     min_retries: int = 0
     keeps_all_results: bool = False
     default_weight: float = 1.0
+    billed: bool = False
 
     def __init__(self) -> None:
         self.throttle = Throttle(self.min_interval)

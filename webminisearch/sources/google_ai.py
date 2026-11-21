@@ -83,6 +83,7 @@ class GoogleAiSource(Source):
     key_required = True
     keeps_all_results = True
     default_weight = 2.0
+    billed = True
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         return self.search_with_answer(query, max_results, config)[0]

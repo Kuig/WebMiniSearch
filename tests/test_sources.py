@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from _support import INPUT_DIR, load_bytes, load_json, offline_config, setUpModule, tearDownModule  # noqa: F401
 
-from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources
+from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources, usable_sources
 from webminisearch.sources.arxiv import build_arxiv_query, parse_arxiv
 from webminisearch.sources.base import SourceError, clean_text, parse_count, parse_year
 from webminisearch.sources.crossref import parse_crossref
@@ -210,6 +210,35 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(infos["semantic_scholar"].note, "API key set")
         self.assertIn("no API key", infos["openalex"].note)
         self.assertEqual(infos["duckduckgo"].upstream, "bing")
+
+    def test_list_sources_structured_fields(self) -> None:
+        config = offline_config(default_sources=["academic"], source_weights={"arxiv": 0.5})
+        with patch.object(SOURCES["brave"], "unavailable_reason", return_value="disabled"):
+            infos = {i.name: i for i in list_sources(config)}
+        google = infos["google_ai"]
+        self.assertEqual((google.available, google.usable, google.key_required, google.key_set, google.billed),
+                         (True, False, True, False, True))
+        self.assertEqual((google.default_weight, google.weight), (2.0, 2.0))
+        self.assertEqual((infos["brave"].available, infos["brave"].usable), (False, False))
+        wikipedia = infos["wikipedia"]
+        self.assertEqual((wikipedia.usable, wikipedia.key_set, wikipedia.billed, wikipedia.in_default),
+                         (True, None, False, False))
+        arxiv = infos["arxiv"]
+        self.assertTrue(arxiv.in_default)
+        self.assertEqual(arxiv.groups, ["academic", "all"])
+        self.assertEqual((arxiv.default_weight, arxiv.weight), (1.0, 0.5))
+        self.assertEqual((infos["openalex"].usable, infos["openalex"].key_set), (True, False))
+
+    def test_usable_sources(self) -> None:
+        with patch.object(SOURCES["brave"], "unavailable_reason", return_value="disabled"):
+            names = usable_sources(offline_config())
+            infos = list_sources(offline_config(), usable_only=True)
+        self.assertNotIn("google_ai", names)
+        self.assertNotIn("brave", names)
+        self.assertIn("wikipedia", names)
+        self.assertEqual([i.name for i in infos], names)
+        self.assertEqual(names, [n for n in SOURCES if n in names])
+        self.assertIn("google_ai", usable_sources(offline_config(google_api_key="k")))
 
 
 if __name__ == "__main__":

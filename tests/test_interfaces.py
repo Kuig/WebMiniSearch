@@ -13,7 +13,7 @@ from webminisearch.__main__ import build_parser
 from webminisearch.config import SearchConfig
 from webminisearch.engine import SearchError
 from webminisearch.models import AiAnswer, QueryRanking, RankedResult, SearchReport, SourceFailure, SourceInfo
-from webminisearch.render import format_ranks, render_markdown, render_sources
+from webminisearch.render import format_ranks, render_markdown, render_sources, render_sources_json
 
 
 def sample_report() -> SearchReport:
@@ -46,6 +46,18 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(format_ranks(report.results[0], report.queries), "q1: alpha 1 · q2: beta 1")
         text = render_sources([SourceInfo("duckduckgo", "web", "d", "bing", True)], {"web": ["duckduckgo"]})
         self.assertIn("| `duckduckgo` | web | bing | yes |  |", text)
+
+    def test_sources_json_and_group_filtering(self) -> None:
+        infos = [SourceInfo("arxiv", "academic", "d", "arxiv", True, usable=True, groups=["academic", "all"])]
+        groups = {"web": ["duckduckgo"], "academic": ["arxiv", "openalex"], "all": ["duckduckgo", "arxiv"]}
+        data = json.loads(render_sources_json(infos, groups))
+        self.assertEqual(data["groups"], {"academic": ["arxiv"], "all": ["arxiv"]})
+        self.assertEqual(data["sources"][0]["name"], "arxiv")
+        self.assertIs(data["sources"][0]["usable"], True)
+        self.assertIsNone(data["sources"][0]["key_set"])
+        text = render_sources(infos, groups)
+        self.assertIn("- `academic`: arxiv\n", text)
+        self.assertNotIn("`web`", text)
 
     def test_json_round_trip(self) -> None:
         data = json.loads(sample_report().to_json())
@@ -94,6 +106,18 @@ class CliTest(_OfflineConfig):
             args.func(args)
         self.assertTrue(out.getvalue().startswith("# Search results"))
 
+    def test_sources_prints_usable_json(self) -> None:
+        args = build_parser().parse_args(["sources", "--format", "json", "--usable-only"])
+        self.assertEqual((args.format, args.usable_only), ("json", True))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            args.func(args)
+        data = json.loads(out.getvalue())
+        self.assertTrue(data["sources"])
+        self.assertTrue(all(s["usable"] for s in data["sources"]))
+        self.assertNotIn("google_ai", [s["name"] for s in data["sources"]])
+        self.assertFalse(build_parser().parse_args(["sources"]).usable_only)
+
     def test_search_failure_exits_with_1(self) -> None:
         args = build_parser().parse_args(["search", "q", "--output", str(OUTPUT_DIR / "never.md")])
         with patch("webminisearch.engine.search", side_effect=SearchError("all failed")):
@@ -141,7 +165,17 @@ class McpTest(unittest.TestCase):
             search(["q"], output_format="xml")
 
     def test_list_sources(self) -> None:
-        self.assertIn("| `arxiv` | academic |", self.mcp.tools["webminisearch_list_sources"]())
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        list_tool = self.mcp.tools["webminisearch_list_sources"]
+        with patch("webminisearch.config.SearchConfig.load", return_value=SearchConfig()):
+            self.assertIn("| `arxiv` | academic |", list_tool())
+            every = json.loads(list_tool("json"))["sources"]
+            usable = json.loads(list_tool("json", usable_only=True))["sources"]
+        self.assertIn("google_ai", [s["name"] for s in every])
+        self.assertEqual([s["name"] for s in usable], [s["name"] for s in every if s["usable"]])
+        with self.assertRaisesRegex(ToolError, "output_format"):
+            list_tool("xml")
 
 
 class GuiTest(_OfflineConfig):

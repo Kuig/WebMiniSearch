@@ -57,11 +57,13 @@ def cmd_sources(args: argparse.Namespace) -> None:
         args: Parsed argument namespace.
     """
     from webminisearch.config import SearchConfig
-    from webminisearch.render import render_sources
+    from webminisearch.render import render_sources, render_sources_json
     from webminisearch.sources import GROUPS, list_sources
 
     try:
-        _write_output(render_sources(list_sources(SearchConfig.load(args.config)), GROUPS), None)
+        infos = list_sources(SearchConfig.load(args.config), usable_only=args.usable_only)
+        text = render_sources_json(infos, GROUPS) + "\n" if args.format == "json" else render_sources(infos, GROUPS)
+        _write_output(text, None)
     except Exception as exc:
         log_error(f"Error: {exc}")
         sys.exit(1)
@@ -125,6 +127,9 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.set_defaults(func=cmd_search)
 
     sources_parser = subparsers.add_parser("sources", help="List sources, groups and API key state.")
+    sources_parser.add_argument("--format", choices=OUTPUT_FORMATS, default="markdown", help="Output format.")
+    sources_parser.add_argument("--usable-only", action="store_true",
+                                help="List only the sources a search would try now (supported, API key set if needed).")
     sources_parser.add_argument("--config", default=None, help="Path to config.json.")
     sources_parser.set_defaults(func=cmd_sources)
 

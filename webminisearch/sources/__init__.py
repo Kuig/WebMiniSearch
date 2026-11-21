@@ -72,30 +72,44 @@ def resolve_sources(names: list[str]) -> list[Source]:
     return resolved
 
 
-def list_sources(config: SearchConfig | None = None) -> list[SourceInfo]:
+def _expand(names: list[str]) -> set[str]:
+    """Return the source names that source and group names stand for, ignoring unknown names."""
+    expanded: set[str] = set()
+    for name in names:
+        key = name.strip().lower()
+        expanded.update(GROUPS.get(key, [key] if key in SOURCES else []))
+    return expanded
+
+
+def list_sources(config: SearchConfig | None = None, usable_only: bool = False) -> list[SourceInfo]:
     """Describe every source, its availability and the state of its API key.
 
     Args:
         config: Settings holding the API keys; ``None`` loads them.
+        usable_only: List only the sources a search would try now.
 
     Returns:
         One entry per source, in registry order.
     """
     config = config or SearchConfig.load()
+    defaults = _expand(config.default_sources)
     infos: list[SourceInfo] = []
     for source in SOURCES.values():
         reason = source.unavailable_reason()
+        key_set = bool(getattr(config, source.key_field)) if source.key_field else None
         if reason:
             note = reason
-        elif source.key_field:
-            if getattr(config, source.key_field):
-                note = "API key set"
-            elif source.key_required:
-                note = "API key required, not found"
-            else:
-                note = "no API key: optional, lower limits"
-        else:
+        elif key_set is None:
             note = ""
+        elif key_set:
+            note = "API key set"
+        elif source.key_required:
+            note = "API key required, not found"
+        else:
+            note = "no API key: optional, lower limits"
+        usable = reason is None and (key_set or not source.key_required)
+        if usable_only and not usable:
+            continue
         infos.append(SourceInfo(
             name=source.name,
             kind=source.kind,
@@ -103,8 +117,33 @@ def list_sources(config: SearchConfig | None = None) -> list[SourceInfo]:
             upstream=source.upstream,
             available=reason is None,
             note=note,
+            usable=usable,
+            key_required=source.key_required,
+            key_set=key_set,
+            billed=source.billed,
+            default_weight=source.default_weight,
+            weight=config.source_weights.get(source.name, source.default_weight),
+            in_default=source.name in defaults,
+            groups=[group for group, members in GROUPS.items() if source.name in members],
         ))
     return infos
 
 
-__all__ = ["GROUPS", "SOURCES", "Source", "SourceError", "list_sources", "resolve_sources"]
+def usable_sources(config: SearchConfig | None = None) -> list[str]:
+    """Return the names of the sources a search would try now.
+
+    A source is usable when the installed packages support it and its API key
+    is set, if it needs one.
+
+    Args:
+        config: Settings holding the API keys; ``None`` loads them.
+
+    Returns:
+        Source names, in registry order.
+    """
+    return [info.name for info in list_sources(config, usable_only=True)]
+
+
+__all__ = [
+    "GROUPS", "SOURCES", "Source", "SourceError", "list_sources", "resolve_sources", "usable_sources",
+]
