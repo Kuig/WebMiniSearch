@@ -31,6 +31,15 @@ class EngineTest(unittest.TestCase):
         self.assertEqual({(f.source, f.query) for f in report.failures}, {("broken", "q1"), ("broken", "q2")})
         self.assertEqual(report.failures[0].error, "HTTP 429: rate limited")
 
+    def test_bibtex_only_when_asked(self) -> None:
+        plain = search("q1", ["alpha"], config=offline_config())
+        self.assertTrue(all(r.bibtex is None for r in plain.results))
+        with patch("webminisearch.bibtex.head_location") as head:
+            report = search("q1", ["alpha"], config=offline_config(), bibtex=True)
+        head.assert_not_called()  # web results without a DOI need no lookup
+        self.assertEqual([r.bibtex.origin for r in report.results], ["web", "web"])
+        self.assertTrue(report.results[0].bibtex.text.startswith("@misc{"))
+
     def test_ranks_are_assigned_and_lists_truncated(self) -> None:
         report = search("q1", ["alpha"], max_results=1, config=offline_config())
         self.assertEqual(self.alpha.calls, [("q1", 1)])

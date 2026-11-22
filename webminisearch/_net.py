@@ -198,6 +198,42 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def head_location(url: str, headers: dict[str, str] | None = None, timeout: float = 10) -> str | None:
+    """Send one HEAD request and return where it redirects, without following it.
+
+    The target is never requested, so a redirect to a page downloads nothing.
+
+    Args:
+        url: The URL to ask.
+        headers: Extra request headers, such as ``Accept`` for content negotiation.
+        timeout: Socket timeout in seconds.
+
+    Returns:
+        The absolute ``Location`` of a redirect, or ``None`` when the answer is not one.
+
+    Raises:
+        HttpError: On an HTTP error status, a network failure or an invalid URL.
+    """
+    opener = urllib.request.build_opener(
+        _NoRedirect(), urllib.request.HTTPSHandler(context=ssl_context())
+    )
+    request_headers = {"User-Agent": USER_AGENT, **(headers or {})}
+    try:
+        request = urllib.request.Request(url, method="HEAD", headers=request_headers)
+        with opener.open(request, timeout=timeout):
+            return None
+    except urllib.error.HTTPError as exc:
+        with exc:
+            if 300 <= exc.code < 400:
+                location = exc.headers.get("Location")
+                return urllib.parse.urljoin(url, location) if location else None
+            raise HttpError(f"HTTP {exc.code} {exc.reason or ''}".strip(), exc.code) from exc
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        raise HttpError(f"Network error: {getattr(exc, 'reason', exc)}") from exc
+    except ValueError as exc:
+        raise HttpError(f"Invalid URL: {exc}") from exc
+
+
 def resolve_redirect(url: str, timeout: float = 10) -> str:
     """Return where a redirect link points, without following it.
 
@@ -211,16 +247,7 @@ def resolve_redirect(url: str, timeout: float = 10) -> str:
     Returns:
         The target URL, or ``url`` itself when the request fails or does not redirect.
     """
-    opener = urllib.request.build_opener(
-        _NoRedirect(), urllib.request.HTTPSHandler(context=ssl_context())
-    )
-    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
     try:
-        with opener.open(request, timeout=timeout):
-            return url
-    except urllib.error.HTTPError as exc:
-        with exc:
-            location = exc.headers.get("Location") if 300 <= exc.code < 400 else None
-        return urllib.parse.urljoin(url, location) if location else url
-    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+        return head_location(url, timeout=timeout) or url
+    except HttpError:
         return url

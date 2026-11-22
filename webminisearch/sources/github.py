@@ -24,10 +24,13 @@ def parse_github(data: Any) -> list[SearchHit]:
     for repo in data.get("items") or []:
         stars = parse_count(repo.get("stargazers_count"))
         facts = [f"{stars} stars" if stars is not None else "", repo.get("language") or ""]
+        full_name = repo.get("full_name", "")
+        owner = full_name.split("/")[0] if "/" in full_name else ""
         hits.append(SearchHit(
-            title=repo.get("full_name", ""),
+            title=full_name,
             url=repo.get("html_url", ""),
             snippet=fact_snippet(facts, repo.get("description")),
+            authors=[owner] if owner else [],
             year=parse_year(repo.get("created_at")),
             venue="GitHub",
         ))

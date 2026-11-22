@@ -2,12 +2,19 @@
 
 The public functions and data classes of the `webminisearch` package. A first example is in the [README](../README.md#library).
 
-`search(queries, sources=None, max_results=None, config=None) -> SearchReport`
+`search(queries, sources=None, max_results=None, config=None, bibtex=False) -> SearchReport`
 Runs every query on every source and fuses the lists. Raises `ValueError` on empty queries, unknown sources or invalid settings, and `SearchError` when every request fails.
 - `queries`: one query (`str`) or a list.
 - `sources`: source and group names; `None` uses `config.default_sources`.
 - `max_results`: results per (query, source) list; `None` uses `config.max_results`.
 - `config`: a `SearchConfig`; `None` loads `config.json` and the API keys.
+- `bibtex`: also fill `RankedResult.bibtex` (see `attach_bibtex`).
+
+`attach_bibtex(results, config, accessed=None)`
+Fills `bibtex` on each `RankedResult`, in place, with keys unique across the list. `accessed` is the date written in web entries (`None`: today). The chain and its limits are in [bibtex.md](bibtex.md).
+
+`render_bibtex(report) -> str`
+The report's entries as a `.bib` file, in ranking order; `""` when no result has one.
 
 `SearchConfig.load(path=None, secrets_path=None) -> SearchConfig`
 Loads the settings and merges in the API keys. Override fields with `dataclasses.replace`, for example `replace(config, rrf_k=10)`.
@@ -36,4 +43,4 @@ Render a source list (with `GROUPS`) as Markdown, or as JSON `{"sources": [...],
 `render_markdown(report) -> str`, `SearchReport.to_json() -> str`
 Render a report as Markdown or JSON.
 
-`SearchReport` holds `queries`, `sources`, `results` (a list of `RankedResult`), `failures` (a list of `SourceFailure`), `answers` (a list of `AiAnswer`: `query`, `source`, `text`, `search_queries`, `search_suggestions`), `lists_total`, `lists_ok`, `rrf_k` and `max_results`. Each `RankedResult` has `global_rank`, `score`, `title`, `url`, `snippet`, `appearances`, `sources`, `per_query` (a list of `QueryRanking`: `query`, `fused_rank`, `score`, `source_ranks`) and, when known, `doi`, `arxiv_id`, `authors`, `year`, `venue`, `citation_count`.
+`SearchReport` holds `queries`, `sources`, `results` (a list of `RankedResult`), `failures` (a list of `SourceFailure`), `answers` (a list of `AiAnswer`: `query`, `source`, `text`, `search_queries`, `search_suggestions`), `lists_total`, `lists_ok`, `rrf_k` and `max_results`. Each `RankedResult` has `global_rank`, `score`, `title`, `url`, `snippet`, `appearances`, `sources`, `per_query` (a list of `QueryRanking`: `query`, `fused_rank`, `score`, `source_ranks`) and, when known, `doi`, `arxiv_id`, `authors`, `year`, `venue`, `citation_count`. `bibtex` is a `BibEntry` (`key`, `entry_type`, `text`, `origin`: `doi`, `metadata` or `web`, and `note`: why a richer origin was not used) when the search asked for it, else `None`.

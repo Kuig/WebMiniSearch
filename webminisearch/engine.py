@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 from webminisearch.ai_client import apply_to_client
+from webminisearch.bibtex import attach_bibtex
 from webminisearch.config import SearchConfig
 from webminisearch.fusion import ResultList, fuse
 from webminisearch.logger import log_action, log_success, log_warning
@@ -55,6 +56,7 @@ def search(
     sources: list[str] | None = None,
     max_results: int | None = None,
     config: SearchConfig | None = None,
+    bibtex: bool = False,
 ) -> SearchReport:
     """Search every source with every query and fuse the results.
 
@@ -66,6 +68,8 @@ def search(
         sources: Source or group names; ``None`` uses ``config.default_sources``.
         max_results: Results per (query, source) list; ``None`` uses ``config.max_results``.
         config: Settings; ``None`` loads ``config.json`` and the API keys.
+        bibtex: Also build a BibTeX entry for every result (see
+            :mod:`webminisearch.bibtex`); it costs a DOI lookup per scholarly result.
 
     Returns:
         The fused report.
@@ -113,6 +117,9 @@ def search(
     weights = {s.name: config.source_weights.get(s.name, s.default_weight) for s in selected}
     results = fuse(lists, query_list, source_names, config.rrf_k, weights)
     log_success(f"{len(results)} results from {len(lists)}/{len(jobs)} lists")
+    if bibtex and results:
+        log_action(f"Building BibTeX entries for {len(results)} result{'s' if len(results) != 1 else ''}")
+        attach_bibtex(results, config)
     return SearchReport(
         queries=query_list,
         sources=source_names,

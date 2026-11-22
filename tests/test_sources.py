@@ -96,6 +96,7 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(hits[0].url, "https://github.com/psf/requests")
         self.assertEqual(hits[0].snippet, "[54746 stars, Python] A simple, yet elegant, HTTP library.")
         self.assertEqual(hits[0].year, 2011)
+        self.assertEqual(hits[0].authors, ["psf"])
         self.assertTrue(hits[2].snippet.startswith("[") and hits[2].snippet.endswith("]"))
 
     def test_hackernews_links_the_shared_page_or_the_discussion(self) -> None:

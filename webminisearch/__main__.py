@@ -9,7 +9,7 @@ from pathlib import Path
 
 from webminisearch import logger
 from webminisearch.logger import log_error, log_save
-from webminisearch.mcp_tools import OUTPUT_FORMATS
+from webminisearch.mcp_tools import OUTPUT_FORMATS, SEARCH_FORMATS
 
 
 def _write_output(text: str, output: str | None) -> None:
@@ -34,7 +34,7 @@ def cmd_search(args: argparse.Namespace) -> None:
     """
     from webminisearch.config import SearchConfig
     from webminisearch.engine import search
-    from webminisearch.render import render_markdown
+    from webminisearch.render import render_bibtex, render_markdown
 
     if args.output is None:
         logger.set_backend("mcp")
@@ -42,8 +42,12 @@ def cmd_search(args: argparse.Namespace) -> None:
         config = SearchConfig.load(args.config)
         if args.rrf_k is not None:
             config = replace(config, rrf_k=args.rrf_k)
-        report = search(args.queries, args.sources, args.max_results, config)
-        text = report.to_json() + "\n" if args.format == "json" else render_markdown(report)
+        report = search(args.queries, args.sources, args.max_results, config,
+                        bibtex=args.bibtex or args.format == "bibtex")
+        if args.format == "bibtex":
+            text = render_bibtex(report)
+        else:
+            text = report.to_json() + "\n" if args.format == "json" else render_markdown(report)
         _write_output(text, args.output)
     except Exception as exc:
         log_error(f"Error: {exc}")
@@ -119,7 +123,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search_parser.add_argument("--max-results", type=int, default=None,
                                help="Results per source and query, 1 to 100. Default: max_results in config.json.")
-    search_parser.add_argument("--format", choices=OUTPUT_FORMATS, default="markdown", help="Report format.")
+    search_parser.add_argument("--format", choices=SEARCH_FORMATS, default="markdown",
+                               help="Report format; 'bibtex' writes a .bib file with one entry per result.")
+    search_parser.add_argument("--bibtex", action="store_true",
+                               help="Add a BibTeX entry to every result: DOI metadata, else the sources' "
+                                    "metadata, else title and URL.")
     search_parser.add_argument("--output", default=None, help="Write the report to this file instead of stdout.")
     search_parser.add_argument("--rrf-k", type=int, default=None,
                                help="Rank fusion constant k. Default: rrf_k in config.json.")

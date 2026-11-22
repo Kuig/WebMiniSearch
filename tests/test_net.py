@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from _support import setUpModule, tearDownModule  # noqa: F401
 
-from webminisearch._net import HttpError, Throttle, get, get_json
+from webminisearch._net import HttpError, Throttle, get, get_json, head_location, resolve_redirect
 
 
 def _http_error(code: int, body: bytes = b"", retry_after: str | None = None) -> urllib.error.HTTPError:
@@ -104,6 +104,38 @@ class ThrottleTest(unittest.TestCase):
     def test_zero_interval_is_a_no_op(self) -> None:
         with Throttle(0):
             pass
+
+
+class HeadLocationTest(unittest.TestCase):
+    def _opener(self, outcome: object) -> MagicMock:
+        opener = MagicMock()
+        if isinstance(outcome, Exception):
+            opener.open.side_effect = outcome
+        else:
+            opener.open.return_value = outcome
+        return opener
+
+    def test_redirect_is_read_not_followed(self) -> None:
+        headers = Message()
+        headers["Location"] = "/v1/works/x"
+        redirect = urllib.error.HTTPError("https://doi.org/x", 302, "Found", headers, io.BytesIO(b""))
+        with patch("urllib.request.build_opener", return_value=self._opener(redirect)) as build:
+            location = head_location("https://doi.org/x", headers={"Accept": "a/b"})
+        self.assertEqual(location, "https://doi.org/v1/works/x")
+        request = build.return_value.open.call_args[0][0]
+        self.assertEqual((request.get_method(), request.get_header("Accept")), ("HEAD", "a/b"))
+
+    def test_errors_and_plain_answers(self) -> None:
+        with patch("urllib.request.build_opener", return_value=self._opener(_http_error(404))):
+            with self.assertRaises(HttpError) as ctx:
+                head_location("https://doi.org/x")
+        self.assertEqual(ctx.exception.status, 404)
+        with patch("urllib.request.build_opener", return_value=self._opener(MagicMock())):
+            self.assertIsNone(head_location("https://doi.org/x"))
+        with patch("urllib.request.build_opener", return_value=self._opener(urllib.error.URLError("down"))):
+            with self.assertRaisesRegex(HttpError, "Network error: down"):
+                head_location("https://doi.org/x")
+            self.assertEqual(resolve_redirect("https://doi.org/x"), "https://doi.org/x")
 
 
 if __name__ == "__main__":

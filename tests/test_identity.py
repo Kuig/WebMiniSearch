@@ -5,7 +5,10 @@ import unittest
 from _support import hit, setUpModule, tearDownModule  # noqa: F401
 
 from webminisearch.identity import (
+    arxiv_doi,
+    arxiv_id_from_doi,
     arxiv_id_from_url,
+    doi_from_path,
     doi_from_url,
     hit_identifiers,
     normalize_arxiv_id,
@@ -67,6 +70,23 @@ class HitIdentifiersTest(unittest.TestCase):
     def test_identifiers_from_url(self) -> None:
         ids = hit_identifiers(hit("https://arxiv.org/abs/2005.11401v4"))
         self.assertEqual(ids[0], "arxiv:2005.11401")
+
+
+class DoiFromPathTest(unittest.TestCase):
+    def test_publisher_urls(self) -> None:
+        self.assertEqual(doi_from_path("https://dl.acm.org/doi/10.1145/3290605.3300857"), "10.1145/3290605.3300857")
+        self.assertEqual(doi_from_path("https://onlinelibrary.wiley.com/doi/full/10.1002/ABC.123/pdf"), "10.1002/abc.123")
+        self.assertEqual(doi_from_path("https://x.org/10.1007/978-3-030_13.pdf"), "10.1007/978-3-030_13")
+        self.assertEqual(doi_from_path("https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0123"),
+                         "10.1371/journal.pone.0123")
+        self.assertIsNone(doi_from_path("https://arxiv.org/abs/2310.12345"))
+        self.assertIsNone(doi_from_path("https://example.org/page"))
+
+    def test_arxiv_doi_round_trip(self) -> None:
+        self.assertEqual(arxiv_doi("2005.11401v3"), "10.48550/arxiv.2005.11401")
+        self.assertIsNone(arxiv_doi(None))
+        self.assertEqual(arxiv_id_from_doi("10.48550/ARXIV.2005.11401"), "2005.11401")
+        self.assertIsNone(arxiv_id_from_doi("10.1038/nature14539"))
 
 
 if __name__ == "__main__":

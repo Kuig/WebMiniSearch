@@ -81,6 +81,63 @@ def doi_from_url(url: str) -> str | None:
     return normalize_doi(parsed.path.lstrip("/"))
 
 
+_DOI_PATH_RE = re.compile(r"10\.\d{4,9}/[^\s?#&]+", re.IGNORECASE)
+_DOI_PATH_SUFFIX_RE = re.compile(r"(?:/(?:full|abstract|abs|pdf|epdf|html|meta|fulltext)|\.pdf)/?$", re.IGNORECASE)
+
+
+def doi_from_path(url: str) -> str | None:
+    """Find a DOI embedded in a publisher URL's path or query.
+
+    Publisher pages such as ``dl.acm.org/doi/10.1145/...`` or
+    ``journals.plos.org/...?id=10.1371/...`` carry the DOI in the URL. View
+    suffixes (``/full``, ``/abstract``, ``/pdf``, ``.pdf``...) are dropped.
+    The result is a guess: a lookup confirms it.
+
+    Args:
+        url: Any URL.
+
+    Returns:
+        The DOI, or ``None`` when the URL holds none.
+    """
+    parsed = urllib.parse.urlsplit(url.strip())
+    values = [urllib.parse.unquote(parsed.path)]
+    values += [v for _, v in urllib.parse.parse_qsl(parsed.query)]
+    for value in values:
+        match = _DOI_PATH_RE.search(value)
+        if match:
+            candidate = match.group(0).rstrip("/")
+            while _DOI_PATH_SUFFIX_RE.search(candidate):
+                candidate = _DOI_PATH_SUFFIX_RE.sub("", candidate)
+            return normalize_doi(candidate)
+    return None
+
+
+def arxiv_doi(arxiv_id: str | None) -> str | None:
+    """Return the DataCite DOI arXiv registers for every paper.
+
+    Args:
+        arxiv_id: An arXiv identifier.
+
+    Returns:
+        A DOI such as ``10.48550/arxiv.2005.11401``, or ``None``.
+    """
+    normalized = normalize_arxiv_id(arxiv_id)
+    return f"10.48550/arxiv.{normalized}" if normalized else None
+
+
+def arxiv_id_from_doi(doi: str | None) -> str | None:
+    """Return the arXiv identifier of an arXiv DataCite DOI.
+
+    Args:
+        doi: Any DOI.
+
+    Returns:
+        The identifier, or ``None`` when the DOI is not an arXiv one.
+    """
+    match = _ARXIV_DOI_RE.match(normalize_doi(doi) or "")
+    return normalize_arxiv_id(match.group(1)) if match else None
+
+
 def arxiv_id_from_url(url: str) -> str | None:
     """Extract the arXiv identifier from an ``arxiv.org`` abstract or PDF URL.
 
@@ -140,8 +197,7 @@ def hit_identifiers(hit: SearchHit) -> list[str]:
     doi = normalize_doi(hit.doi) or (doi_from_url(hit.url) if hit.url else None)
     arxiv_id = normalize_arxiv_id(hit.arxiv_id) or (arxiv_id_from_url(hit.url) if hit.url else None)
     if doi and not arxiv_id:
-        arxiv_doi = _ARXIV_DOI_RE.match(doi)
-        arxiv_id = normalize_arxiv_id(arxiv_doi.group(1)) if arxiv_doi else None
+        arxiv_id = arxiv_id_from_doi(doi)
     identifiers: list[str] = []
     if doi:
         identifiers.append(f"doi:{doi}")

@@ -12,8 +12,16 @@ from _support import OUTPUT_DIR, ROOT, setUpModule, tearDownModule  # noqa: F401
 from webminisearch.__main__ import build_parser
 from webminisearch.config import SearchConfig
 from webminisearch.engine import SearchError
-from webminisearch.models import AiAnswer, QueryRanking, RankedResult, SearchReport, SourceFailure, SourceInfo
-from webminisearch.render import format_ranks, render_markdown, render_sources, render_sources_json
+from webminisearch.models import (
+    AiAnswer,
+    BibEntry,
+    QueryRanking,
+    RankedResult,
+    SearchReport,
+    SourceFailure,
+    SourceInfo,
+)
+from webminisearch.render import format_ranks, render_bibtex, render_markdown, render_sources, render_sources_json
 
 
 def sample_report() -> SearchReport:
@@ -31,6 +39,16 @@ def sample_report() -> SearchReport:
         failures=[SourceFailure("gamma", "q one", "HTTP 429: rate limited")],
         lists_total=6, lists_ok=5, rrf_k=60, max_results=10,
     )
+
+
+BIB_TEXT = "@article{a2024title,\n  author = {A},\n  title = {Title},\n  year = {2024}\n}"
+
+
+def bib_report() -> SearchReport:
+    report = sample_report()
+    report.results[0].bibtex = BibEntry("a2024title", "article", BIB_TEXT, "metadata",
+                                        "DOI 10.1234/x lookup failed: HTTP 503")
+    return report
 
 
 class RenderTest(unittest.TestCase):
@@ -62,6 +80,16 @@ class RenderTest(unittest.TestCase):
     def test_json_round_trip(self) -> None:
         data = json.loads(sample_report().to_json())
         self.assertEqual(data["results"][0]["per_query"][1]["source_ranks"], {"beta": 1})
+        self.assertIsNone(data["results"][0]["bibtex"])
+
+    def test_bibtex_in_markdown_json_and_bib(self) -> None:
+        report = bib_report()
+        text = render_markdown(report)
+        self.assertIn("BibTeX from the sources' metadata (DOI 10.1234/x lookup failed: HTTP 503):\n\n"
+                      "```bibtex\n" + BIB_TEXT + "\n```", text)
+        self.assertEqual(json.loads(report.to_json())["results"][0]["bibtex"]["origin"], "metadata")
+        self.assertEqual(render_bibtex(report), BIB_TEXT + "\n")
+        self.assertEqual(render_bibtex(sample_report()), "")
 
 
 class _OfflineConfig(unittest.TestCase):
@@ -97,7 +125,23 @@ class CliTest(_OfflineConfig):
         with patch("webminisearch.engine.search", return_value=sample_report()) as fake:
             args.func(args)
         self.assertEqual(fake.call_args[0][3].rrf_k, 7)
+        self.assertFalse(fake.call_args.kwargs["bibtex"])
         self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["rrf_k"], 60)
+
+    def test_bibtex_format_and_flag(self) -> None:
+        target = OUTPUT_DIR / "cli_bib" / "report.bib"
+        shutil.rmtree(target.parent, ignore_errors=True)
+        args = build_parser().parse_args(["search", "q", "--format", "bibtex", "--output", str(target)])
+        with patch("webminisearch.engine.search", return_value=bib_report()) as fake:
+            args.func(args)
+            self.assertTrue(fake.call_args.kwargs["bibtex"])
+            self.assertEqual(target.read_text(encoding="utf-8"), BIB_TEXT + "\n")
+            args = build_parser().parse_args(["search", "q", "--bibtex"])
+            out = io.StringIO()
+            with redirect_stdout(out):
+                args.func(args)
+        self.assertTrue(fake.call_args.kwargs["bibtex"])
+        self.assertIn("```bibtex\n@article{a2024title,", out.getvalue())
 
     def test_search_prints_report_to_stdout(self) -> None:
         args = build_parser().parse_args(["search", "q"])
@@ -153,6 +197,16 @@ class McpTest(unittest.TestCase):
             self.assertTrue(search(["q"]).startswith("# Search results"))
             self.assertEqual(json.loads(search(["q"], ["web"], 5, "json"))["max_results"], 10)
         self.assertEqual(fake.call_args[0], (["q"], ["web"], 5))
+        self.assertFalse(fake.call_args.kwargs["bibtex"])
+
+    def test_search_bibtex(self) -> None:
+        search = self.mcp.tools["webminisearch_search"]
+        with patch("webminisearch.engine.search", return_value=bib_report()) as fake:
+            self.assertEqual(search(["q"], output_format="bibtex"), BIB_TEXT + "\n")
+            self.assertTrue(fake.call_args.kwargs["bibtex"])
+            data = json.loads(search(["q"], output_format="json", bibtex=True))
+        self.assertTrue(fake.call_args.kwargs["bibtex"])
+        self.assertEqual(data["results"][0]["bibtex"]["key"], "a2024title")
 
     def test_errors_become_tool_errors(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
@@ -210,9 +264,25 @@ class GuiTest(_OfflineConfig):
         self.assertEqual(queries, ["q one", "q two"])
         self.assertEqual(sources, ["arxiv", "wikipedia"])
         self.assertEqual(fake.call_args.kwargs["config"].rrf_k, 10)
+        self.assertFalse(fake.call_args.kwargs["bibtex"])
+        self.assertFalse(at.code)
+        self.assertNotIn("Download BibTeX", [b.label for b in at.get("download_button")])
         self.assertEqual(len(at.dataframe[0].value), 1)
         self.assertIn("HTTP 429: rate limited", at.warning[0].value)
         self.assertEqual(at.metric[0].value, "1")
+
+    def test_bibtex_checkbox_shows_entries(self) -> None:
+        with patch("webminisearch.engine.search", return_value=bib_report()) as fake:
+            at = self._app().run()
+            at.text_area(key="queries").set_value("q")
+            at.checkbox(key="include_bibtex").check()
+            at.button(key="search").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(fake.call_args.kwargs["bibtex"])
+        self.assertEqual(at.code[0].value, BIB_TEXT)
+        self.assertIn("BibTeX from the sources' metadata (DOI 10.1234/x lookup failed: HTTP 503)",
+                      [c.value for c in at.caption])
+        self.assertIn("Download BibTeX", [b.label for b in at.get("download_button")])
 
     def test_search_uses_advanced_settings_without_saving(self) -> None:
         with patch("webminisearch.engine.search", return_value=sample_report()) as fake:

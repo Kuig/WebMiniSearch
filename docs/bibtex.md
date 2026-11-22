@@ -1,0 +1,63 @@
+# BibTeX entries
+
+A search can add a BibTeX entry to every result. It is off by default:
+- CLI: `--bibtex` adds the entries to the report, `--format bibtex` prints only them, as a `.bib` file;
+- MCP: `bibtex=True` adds them, `output_format="bibtex"` returns only them;
+- library: `search(..., bibtex=True)` or `attach_bibtex(results, config)`;
+- GUI: tick **Include BibTeX** under the queries.
+
+Entries are classic BibTeX, which works with bibtex/natbib and with biblatex/biber. Files are UTF-8: accented letters are kept as they are.
+
+## Where the fields come from
+
+Each result goes down this chain and stops at the first step that works. The entry's `origin` says which one was used, and `note` says why an earlier step failed.
+
+| Origin | Used when | Fields |
+|---|---|---|
+| `doi` | A DOI is known and its registration agency answers with metadata | Everything the agency has registered: type, authors and editors, title, journal or book, volume, number, pages, publisher, year, month, ISBN/ISSN, DOI |
+| `metadata` | The DOI step failed or there was no DOI, and the result comes from an academic source or has an arXiv id | Authors, title, venue as journal, year, DOI, arXiv eprint, URL |
+| `web` | Every other result | Title, the site as `howpublished`, author and year when the source reports them (GitHub owner and creation year, for example), URL, `note = {Accessed: YYYY-MM-DD}` |
+
+The DOI step tries these DOIs, in order:
+1. the result's own DOI;
+2. a DOI found in one of its URLs: a `doi.org` link, or a publisher URL such as `dl.acm.org/doi/10.1145/...`, without view suffixes such as `/full` or `/pdf`;
+3. for an arXiv paper, the DataCite DOI `10.48550/arxiv.<id>` that arXiv registers for every preprint.
+
+A DOI is looked up through content negotiation on doi.org, which covers Crossref, DataCite (arXiv, Zenodo), mEDRA, JaLC and the other agencies. The record is asked for as CSL-JSON.
+- doi.org gets a HEAD request first, and the answer is followed only when it points to a known metadata service.
+- An agency that offers no metadata would send the request on to the publisher's page, so that page is never downloaded. The tool downloads no page at all: web entries are built from the search results alone.
+- A DOI that is not registered moves on to the next candidate.
+- Any other failure (a network error, a rate limit) ends the DOI step: the result falls back to `metadata` or `web`, and the reason goes in `note`.
+
+When the agency registered a work without its authors, the authors reported by the sources are used, if there are any.
+
+## Types
+
+| Agency type (CSL or Crossref) | BibTeX |
+|---|---|
+| `article-journal`, `journal-article` | `article` (`journal`) |
+| `paper-conference`, `proceedings-article` | `inproceedings` (`booktitle`) |
+| `book`, `monograph`, `edited-book`, `reference-book` | `book` |
+| `chapter`, `book-chapter`, `book-section` | `incollection` (`booktitle`) |
+| `report` | `techreport` (`institution`), RFCs for example |
+| `thesis`, `dissertation` | `phdthesis` (`school`) |
+| anything else, and every arXiv preprint | `misc` (`howpublished`) |
+
+An arXiv preprint gets `howpublished = {arXiv preprint arXiv:<id>}`, plus `eprint` and `archivePrefix` for biblatex. When there are no authors, the editors take their place, except in edited volumes: an RFC's editor, for example, becomes its author.
+
+## Keys and formatting
+
+- **Keys** are made of the first author's family name, the year and the first significant title word, in lowercase ASCII: `lecun2015deep`.
+  - Without an author, the site's name takes the author's place (`wikipediaretrieval`). Without either, the title word comes before the year (`master2024`).
+  - Keys are unique within a report: a repeated key gets `a`, `b`, ... appended.
+- **Names** are written `Family, Given`. A source's `Smith JA` (Europe PMC's form) becomes `Smith, J. A.`, and an organisation is wrapped in braces.
+- **Escaping**: `& % $ # _ { } ~ ^ \` are escaped. `url`, `doi` and `eprint` are written as they are.
+- **Titles**: a word with a capital after its first letter (`BERT`, `AlphaFold`, `iPhone`) is wrapped in braces, so a style cannot change its case.
+- **Pages** use `--`, and months use the `jan`...`dec` macros.
+
+## Limits
+
+- At the `metadata` step, a conference cannot be told from a journal: every venue becomes `journal` in an `@article`. arXiv's `journal_ref` is a free-text reference, and it ends up there as it is.
+- No title search on Crossref is attempted when the DOI is missing, because it could match a different paper.
+- DOI lookups run one at a time, because Crossref's public pool allows one concurrent request and five a second. A lookup takes about one to four seconds, so ten scholarly results take some tens of seconds. Successful records are cached while the process runs, so a second GUI search does not repeat them. Web results need no request.
+- Web entries carry no author or date unless the source reports them. Reading them from the page itself would mean downloading it, which this tool never does.

@@ -56,6 +56,27 @@ class QueryRanking:
 
 
 @dataclass
+class BibEntry:
+    """A BibTeX entry for a result.
+
+    Attributes:
+        key: Citation key, unique within the report.
+        entry_type: BibTeX type, such as ``article`` or ``misc``.
+        text: The entry, ready to paste into a ``.bib`` file.
+        origin: Where its fields come from: ``doi`` (the DOI's registration
+            agency), ``metadata`` (the search sources) or ``web`` (title,
+            URL and site only).
+        note: Why a richer origin was not used, such as a failed DOI lookup.
+    """
+
+    key: str
+    entry_type: str
+    text: str
+    origin: str
+    note: str | None = None
+
+
+@dataclass
 class RankedResult:
     """A document after deduplication and rank fusion.
 
@@ -76,6 +97,7 @@ class RankedResult:
         year: Publication year, from the first occurrence that had it.
         venue: Venue, from the first occurrence that had it.
         citation_count: Highest citation count any source reported; not used for ranking.
+        bibtex: BibTeX entry, only when the search asked for one.
     """
 
     key: str
@@ -94,6 +116,7 @@ class RankedResult:
     year: int | None = None
     venue: str | None = None
     citation_count: int | None = None
+    bibtex: BibEntry | None = None
 
 
 @dataclass

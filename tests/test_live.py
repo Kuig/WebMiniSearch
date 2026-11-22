@@ -49,6 +49,21 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(len(hits), 5)
         self.assertTrue(all(h.url.startswith("http") and "duckduckgo.com" not in h.url for h in hits))
 
+    def test_bibtex_from_crossref_and_datacite_dois(self) -> None:
+        from webminisearch.bibtex import attach_bibtex
+        from webminisearch.models import RankedResult
+
+        def result(**fields: object) -> RankedResult:
+            return RankedResult(key="k", global_rank=1, score=0.1, title="t", url="https://x.org", snippet="",
+                                appearances=1, sources=["crossref"], per_query=[], **fields)
+
+        article, preprint = result(doi="10.1038/nature14539"), result(arxiv_id="2005.11401")
+        attach_bibtex([article, preprint], SearchConfig.load())
+        self.assertEqual((article.bibtex.origin, article.bibtex.entry_type), ("doi", "article"), article.bibtex.note)
+        self.assertIn("pages = {436--444}", article.bibtex.text)
+        self.assertEqual(preprint.bibtex.origin, "doi", preprint.bibtex.note)
+        self.assertIn("eprint = {2005.11401}", preprint.bibtex.text)
+
     def test_fused_search(self) -> None:
         report = search(["retrieval augmented generation", "RAG survey"], ["academic", "wikipedia"], 5)
         self.assertGreater(report.lists_ok, 0)

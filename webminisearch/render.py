@@ -1,13 +1,14 @@
-"""Markdown rendering of a search report, and Markdown or JSON rendering of the source list."""
+"""Markdown and BibTeX rendering of a search report, and Markdown or JSON rendering of the source list."""
 from __future__ import annotations
 
 import json
 import urllib.parse
 from dataclasses import asdict
 
-from webminisearch.models import AiAnswer, RankedResult, SearchReport, SourceInfo
+from webminisearch.models import AiAnswer, BibEntry, RankedResult, SearchReport, SourceInfo
 
 _DETAIL_SNIPPET_CHARS = 300
+_ORIGIN_LABELS = {"doi": "DOI metadata", "metadata": "the sources' metadata", "web": "the page's title and URL"}
 
 
 def _cell(text: str) -> str:
@@ -44,6 +45,19 @@ def _metadata(result: RankedResult) -> str:
     if result.doi:
         parts.append(f"DOI {result.doi}")
     return " · ".join(parts)
+
+
+def bibtex_caption(entry: BibEntry) -> str:
+    """Say where an entry's fields come from, and why a richer origin failed.
+
+    Args:
+        entry: A BibTeX entry.
+
+    Returns:
+        Text such as ``BibTeX from DOI metadata``.
+    """
+    caption = f"BibTeX from {_ORIGIN_LABELS.get(entry.origin, entry.origin)}"
+    return f"{caption} ({entry.note})" if entry.note else caption
 
 
 def _answer_lines(answer: AiAnswer, label: str) -> list[str]:
@@ -94,6 +108,8 @@ def render_markdown(report: SearchReport) -> str:
             if r.snippet:
                 snippet = r.snippet if len(r.snippet) <= _DETAIL_SNIPPET_CHARS else r.snippet[:_DETAIL_SNIPPET_CHARS - 1] + "…"
                 lines.append(snippet)
+            if r.bibtex:
+                lines += ["", bibtex_caption(r.bibtex) + ":", "", "```bibtex", r.bibtex.text, "```"]
             lines.append("")
 
     if report.answers:
@@ -107,6 +123,20 @@ def render_markdown(report: SearchReport) -> str:
         lines += [f"- `{f.source}` for `{f.query}`: {f.error}" for f in report.failures]
         lines.append("")
     return "\n".join(lines)
+
+
+def render_bibtex(report: SearchReport) -> str:
+    """Render the report's BibTeX entries as a ``.bib`` file, in ranking order.
+
+    Args:
+        report: A report searched with ``bibtex=True``; results without an
+            entry are skipped.
+
+    Returns:
+        The entries separated by blank lines, or ``""`` when there are none.
+    """
+    entries = [r.bibtex.text for r in report.results if r.bibtex]
+    return "\n\n".join(entries) + "\n" if entries else ""
 
 
 def _listed_groups(infos: list[SourceInfo], groups: dict[str, list[str]]) -> dict[str, list[str]]:

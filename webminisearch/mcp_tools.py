@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 OUTPUT_FORMATS = ("markdown", "json")
+SEARCH_FORMATS = (*OUTPUT_FORMATS, "bibtex")
 
 
 def register_tools(mcp: object) -> None:
@@ -29,6 +30,7 @@ def register_tools(mcp: object) -> None:
         sources: list[str] | None = None,
         max_results: int | None = None,
         output_format: str = "markdown",
+        bibtex: bool = False,
     ) -> str:
         """Search the web, Wikipedia and academic indexes, and rank the merged results.
 
@@ -48,19 +50,28 @@ def register_tools(mcp: object) -> None:
                 Call webminisearch_list_sources for the full list.
             max_results: Results requested from each source for each query, 1 to 100
                 (default: the configured value, normally 10).
-            output_format: 'markdown' for a ranked table with details, or 'json' for
-                the full structured report.
+            output_format: 'markdown' for a ranked table with details, 'json' for the
+                full structured report, or 'bibtex' for a .bib file holding one entry per
+                result, in ranking order (implies bibtex=True).
+            bibtex: Also build a BibTeX entry for every result: from the DOI's registration
+                agency when a DOI is known, else from the sources' metadata, else from the
+                page's title, site and URL. Each result then carries 'bibtex' with key,
+                entry_type, text, origin ('doi', 'metadata' or 'web') and note (why a richer
+                origin was not used). DOI lookups run one at a time, about one to four
+                seconds per scholarly result.
 
         Returns:
             The ranked report in the requested format.
         """
         def call() -> str:
             from webminisearch.engine import search
-            from webminisearch.render import render_markdown
+            from webminisearch.render import render_bibtex, render_markdown
 
-            if output_format not in OUTPUT_FORMATS:
-                raise ValueError(f"output_format must be one of {', '.join(OUTPUT_FORMATS)}")
-            report = search(queries, sources, max_results)
+            if output_format not in SEARCH_FORMATS:
+                raise ValueError(f"output_format must be one of {', '.join(SEARCH_FORMATS)}")
+            report = search(queries, sources, max_results, bibtex=bibtex or output_format == "bibtex")
+            if output_format == "bibtex":
+                return render_bibtex(report)
             return report.to_json() if output_format == "json" else render_markdown(report)
 
         return _run(call)

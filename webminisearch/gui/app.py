@@ -10,7 +10,7 @@ from webminisearch import ai_client, engine, logger
 from webminisearch.ai_client import prepare_ai_process
 from webminisearch.config import SAFESEARCH_LEVELS, SearchConfig, config_path
 from webminisearch.models import SearchReport, SourceInfo
-from webminisearch.render import format_ranks, render_markdown
+from webminisearch.render import bibtex_caption, format_ranks, render_bibtex, render_markdown
 from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources
 
 logger.set_backend("streamlit")
@@ -131,6 +131,7 @@ available = [i.name for i in infos if i.available]
 st.session_state.setdefault("report", None)
 st.session_state.setdefault("error", None)
 st.session_state.setdefault("queries", "")
+st.session_state.setdefault("include_bibtex", False)
 st.session_state.setdefault("sources", _default_sources(config, available))
 for field_name in _SETTING_FIELDS:
     st.session_state.setdefault(field_name, getattr(config, field_name))
@@ -196,6 +197,10 @@ with st.sidebar:
 st.title("WebMiniSearch")
 st.text_area("Queries, one per line", key="queries", height=120,
              placeholder="retrieval augmented generation\nRAG survey")
+st.checkbox("Include BibTeX", key="include_bibtex",
+            help="Build a BibTeX entry for every result: from the DOI's agency when a DOI is known, "
+                 "else from the sources' metadata, else from the title and URL. "
+                 "DOI lookups run one at a time, about one to four seconds each.")
 
 if st.button("Search", type="primary", icon=":material/search:", key="search"):
     queries = [line for line in st.session_state.queries.splitlines() if line.strip()]
@@ -207,7 +212,8 @@ if st.button("Search", type="primary", icon=":material/search:", key="search"):
         run_config = _sidebar_config(config, available)
         with st.status("Searching", expanded=False) as status:
             try:
-                st.session_state.report = engine.search(queries, run_config.default_sources, config=run_config)
+                st.session_state.report = engine.search(queries, run_config.default_sources, config=run_config,
+                                                        bibtex=st.session_state.include_bibtex)
                 st.session_state.error = None
                 status.update(label="Search complete", state="complete")
             except Exception as exc:
@@ -235,6 +241,10 @@ if report is not None:
                            mime="application/json", icon=":material/download:", on_click="ignore")
         st.download_button("Download Markdown", render_markdown(report), file_name="search_report.md",
                            mime="text/markdown", icon=":material/download:", on_click="ignore")
+        bib_text = render_bibtex(report)
+        if bib_text:
+            st.download_button("Download BibTeX", bib_text, file_name="search_report.bib",
+                               mime="application/x-bibtex", icon=":material/download:", on_click="ignore")
 
     labels = ["Global ranking", *(f"q{i}: {q}" for i, q in enumerate(report.queries, start=1))]
     if report.answers:
@@ -256,6 +266,9 @@ if report is not None:
                     if r.snippet:
                         st.text(r.snippet)
                     st.caption(f"Score {r.score:.4f} · {format_ranks(r, report.queries)}")
+                    if r.bibtex:
+                        st.caption(bibtex_caption(r.bibtex))
+                        st.code(r.bibtex.text, language="latex")
         else:
             st.info("No results.")
     if report.answers:

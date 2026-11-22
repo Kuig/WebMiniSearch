@@ -1,0 +1,74 @@
+{
+ "type": "article",
+ "id": "https://doi.org/10.48550/arxiv.2005.11401",
+ "categories": [
+  "Computation and Language (cs.CL)",
+  "Machine Learning (cs.LG)",
+  "FOS: Computer and information sciences",
+  "FOS: Computer and information sciences"
+ ],
+ "author": [
+  {
+   "family": "Lewis",
+   "given": "Patrick"
+  },
+  {
+   "family": "Perez",
+   "given": "Ethan"
+  },
+  {
+   "family": "Piktus",
+   "given": "Aleksandra"
+  },
+  {
+   "family": "Petroni",
+   "given": "Fabio"
+  },
+  {
+   "family": "Karpukhin",
+   "given": "Vladimir"
+  },
+  {
+   "family": "Goyal",
+   "given": "Naman"
+  },
+  {
+   "family": "Küttler",
+   "given": "Heinrich"
+  },
+  {
+   "family": "Lewis",
+   "given": "Mike"
+  },
+  {
+   "family": "Yih",
+   "given": "Wen-tau"
+  },
+  {
+   "family": "Rocktäschel",
+   "given": "Tim"
+  },
+  {
+   "family": "Riedel",
+   "given": "Sebastian"
+  },
+  {
+   "family": "Kiela",
+   "given": "Douwe"
+  }
+ ],
+ "issued": {
+  "date-parts": [
+   [
+    2020
+   ]
+  ]
+ },
+ "abstract": "Large pre-trained language models have been shown to store factual knowledge in their parameters, and achieve state-of-t",
+ "DOI": "10.48550/ARXIV.2005.11401",
+ "publisher": "arXiv",
+ "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+ "URL": "https://arxiv.org/abs/2005.11401",
+ "copyright": "arXiv.org perpetual, non-exclusive license",
+ "version": "4"
+}
