@@ -84,6 +84,7 @@ webminisearch sources --format json --usable-only
 | `--max-results` | Results per source and query |
 | `--format` | `markdown` (default), `json`, or `bibtex` for a `.bib` file with one entry per result |
 | `--bibtex` | Add a BibTeX entry to every result of the Markdown or JSON report |
+| `--bibtex-abstracts` | Entries with the abstract, or the snippet as `annote` when there is none; implies `--bibtex` |
 | `--output` | Write the report to a file; without it the report goes to stdout and progress messages to stderr |
 | `--rrf-k` | Fusion constant `k` for this run |
 | `--config` | Path to an alternative `config.json` |
@@ -116,7 +117,7 @@ The Markdown report opens with a ranking table, followed by the details of each 
 
 | Tool | Purpose |
 |---|---|
-| `webminisearch_search(queries, sources=None, max_results=None, output_format="markdown", bibtex=False)` | Run the queries and return the ranked report (`markdown`, `json`, or `bibtex` for a `.bib` file); `bibtex` adds an entry to every result |
+| `webminisearch_search(queries, sources=None, max_results=None, output_format="markdown", bibtex=False, bibtex_abstracts=False)` | Run the queries and return the ranked report (`markdown`, `json`, or `bibtex` for a `.bib` file); `bibtex` adds an entry to every result, `bibtex_abstracts` puts the abstract in it |
 | `webminisearch_list_sources(output_format="markdown", usable_only=False)` | List sources, groups, availability and API key state (`markdown` or `json`); `usable_only` keeps only the sources a search would try now |
 
 A search where every source fails is reported as a tool error. The Markdown report includes the AI answers when `google_ai` is searched.
@@ -150,7 +151,7 @@ Every public function and data class is described in [docs/api.md](docs/api.md).
 webminisearch gui
 ```
 
-The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. The buttons under the sources, one per group, replace the selection with that group. The Gemini model is picked from the models your Google key can use, listed once an hour (**Refresh models** reloads the list; listing is not billed); another id can still be typed in. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown. **Include BibTeX**, under the queries, adds an entry to every result and a button to download them as a `.bib` file.
+The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. The buttons under the sources, one per group, replace the selection with that group. The Gemini model is picked from the models your Google key can use, listed once an hour (**Refresh models** reloads the list; listing is not billed); another id can still be typed in. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown. **Include BibTeX**, under the queries, adds an entry to every result and a button to download them as a `.bib` file; **With abstracts** puts the abstract in each entry.
 
 ### Windows Integration
 

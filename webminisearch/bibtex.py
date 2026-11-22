@@ -38,7 +38,7 @@ from webminisearch.identity import (
 from webminisearch.logger import log_warning
 from webminisearch.models import BibEntry, RankedResult
 from webminisearch.sources import SOURCES
-from webminisearch.sources.base import STOP_WORDS, clean_text
+from webminisearch.sources.base import STOP_WORDS, abstract_text, clean_text
 
 CSL_JSON = "application/vnd.citationstyles.csl+json"
 
@@ -71,7 +71,7 @@ _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
 _FIELD_ORDER = (
     "author", "editor", "title", "journal", "booktitle", "howpublished", "institution", "school",
     "publisher", "address", "volume", "number", "pages", "year", "month", "isbn", "issn",
-    "doi", "eprint", "archiveprefix", "url", "note",
+    "doi", "eprint", "archiveprefix", "url", "note", "abstract", "annote",
 )
 _FIELD_NAMES = {"archiveprefix": "archivePrefix"}
 _VERBATIM_FIELDS = frozenset({"doi", "eprint", "url"})
@@ -256,6 +256,8 @@ def csl_to_entry(csl: dict) -> BibDraft:
     url = _first_text(csl.get("URL"))
     if url and not doi_from_url(url):
         fields["url"] = url
+    if isinstance(csl.get("abstract"), str):
+        fields["abstract"] = abstract_text(csl["abstract"])
     return BibDraft(entry_type, {k: v for k, v in fields.items() if v})
 
 
@@ -555,18 +557,50 @@ def build_entry(result: RankedResult, config: SearchConfig, accessed: date) -> t
     return web_entry(result, accessed), "web", note
 
 
-def attach_bibtex(results: list[RankedResult], config: SearchConfig, accessed: date | None = None) -> None:
+def apply_abstract(draft: BibDraft, result: RankedResult, abstracts: bool) -> None:
+    """Set or drop the abstract of a draft.
+
+    With ``abstracts``, the abstract the DOI's agency registered comes
+    first, then the whole abstract a source reported. A result with neither
+    keeps its snippet in ``annote``, which bibliography styles do not print
+    (``note`` would be printed, and already holds the access date).
+
+    Args:
+        draft: The entry's fields; changed in place.
+        result: The result it was built for.
+        abstracts: Whether the entry should carry an abstract.
+    """
+    if not abstracts:
+        draft.fields.pop("abstract", None)
+        return
+    if not draft.fields.get("abstract") and result.abstract:
+        draft.fields["abstract"] = result.abstract
+    if not draft.fields.get("abstract") and result.snippet:
+        draft.fields["annote"] = result.snippet
+
+
+def attach_bibtex(
+    results: list[RankedResult],
+    config: SearchConfig,
+    accessed: date | None = None,
+    abstracts: bool = False,
+) -> None:
     """Fill ``bibtex`` on every result, with keys unique across the list.
 
     DOI lookups run one at a time, as Crossref's public pool requires.
+    Abstracts cost no request: they come with the DOI record or the search results.
 
     Args:
         results: Fused results, in report order; changed in place.
         config: Timeout and retries for the DOI lookups.
         accessed: Access date for web entries; ``None`` means today.
+        abstracts: Add the abstract, or the snippet as ``annote`` when there is
+            none (see :func:`apply_abstract`).
     """
     accessed = accessed or date.today()
     built = [build_entry(result, config, accessed) for result in results]
+    for result, (draft, _, _) in zip(results, built):
+        apply_abstract(draft, result, abstracts)
     keys = assign_keys([base_key(draft, result.url) for result, (draft, _, _) in zip(results, built)])
     for result, (draft, origin, note), key in zip(results, built, keys):
         result.bibtex = BibEntry(key=key, entry_type=draft.entry_type, text=render_entry(draft, key),

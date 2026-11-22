@@ -67,6 +67,25 @@ def clean_text(value: str | None, max_chars: int | None = None) -> str:
     return _single_line(_TAG_RE.sub(" ", _INLINE_TAG_RE.sub("", html.unescape(value or ""))), max_chars)
 
 
+_ABSTRACT_HEADING_RE = re.compile(r"^abstract\s*[:.\-]?\s+", re.IGNORECASE)
+
+
+def abstract_text(value: str | None) -> str:
+    """Return a whole abstract as plain single-line text.
+
+    Markup is stripped as :func:`clean_text` does, without clipping, and a
+    leading "Abstract" heading (Crossref deposits ``<jats:title>Abstract</jats:title>``)
+    is dropped.
+
+    Args:
+        value: Abstract text, possibly with HTML or JATS markup.
+
+    Returns:
+        The abstract, or ``""``.
+    """
+    return _ABSTRACT_HEADING_RE.sub("", clean_text(value))
+
+
 def fact_snippet(facts: list[str], text: str | None) -> str:
     """Build a snippet that opens with short facts in brackets, then the text.
 

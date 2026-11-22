@@ -146,6 +146,7 @@ def _merge(
         year=_first([h.year for h in hits]),
         venue=_first([h.venue for h in hits]),
         citation_count=max(citations) if citations else None,
+        abstract=max((h.abstract for h in hits), key=len, default=""),
     )
 
 

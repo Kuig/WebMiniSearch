@@ -68,6 +68,7 @@ def parse_ietf_rfc(data: Any) -> list[SearchHit]:
             title=f"RFC {number}: {plain_text(doc.get('title'))}",
             url=f"https://www.rfc-editor.org/rfc/rfc{number}",
             snippet=plain_text(doc.get("abstract"), SNIPPET_MAX_CHARS),
+            abstract=plain_text(doc.get("abstract")),
             doi=f"10.17487/rfc{number}",
             venue="IETF RFC",
         ))

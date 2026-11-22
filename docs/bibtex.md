@@ -1,10 +1,12 @@
 # BibTeX entries
 
 A search can add a BibTeX entry to every result. It is off by default:
-- CLI: `--bibtex` adds the entries to the report, `--format bibtex` prints only them, as a `.bib` file;
-- MCP: `bibtex=True` adds them, `output_format="bibtex"` returns only them;
-- library: `search(..., bibtex=True)` or `attach_bibtex(results, config)`;
-- GUI: tick **Include BibTeX** under the queries.
+- CLI: `--bibtex` adds the entries to the report, `--format bibtex` prints only them, as a `.bib` file; `--bibtex-abstracts` adds abstracts too;
+- MCP: `bibtex=True` adds them, `output_format="bibtex"` returns only them; `bibtex_abstracts=True` adds abstracts too;
+- library: `search(..., bibtex=True)` or `attach_bibtex(results, config)`; abstracts with `bibtex_abstracts=True` or `attach_bibtex(..., abstracts=True)`;
+- GUI: tick **Include BibTeX** under the queries, then **With abstracts** if you want them.
+
+The abstract option implies the entries.
 
 Entries are classic BibTeX, which works with bibtex/natbib and with biblatex/biber. Files are UTF-8: accented letters are kept as they are.
 
@@ -30,6 +32,15 @@ A DOI is looked up through content negotiation on doi.org, which covers Crossref
 - Any other failure (a network error, a rate limit) ends the DOI step: the result falls back to `metadata` or `web`, and the reason goes in `note`.
 
 When the agency registered a work without its authors, the authors reported by the sources are used, if there are any.
+
+## Abstracts
+
+Abstracts are off by default, because they make entries long and most styles never print them. When they are on:
+1. the abstract registered with the DOI comes first, when the agency has one: DataCite always has one for arXiv, Crossref only when the publisher deposited it;
+2. otherwise, the whole abstract a search source reported (arXiv, Semantic Scholar, OpenAlex, Crossref, Europe PMC, IETF RFC), at any origin. The 500-character snippet is not used for this;
+3. a result with neither keeps its snippet in `annote`. Standard styles do not print that field, and annotated styles and reference managers keep it. The snippet does not go in `note`, because styles print `note` in the bibliography and it already holds the access date of web entries.
+
+Abstracts cost no extra request: the DOI record is the one the entry is built from, and the sources' abstracts are already in their search answers. A leading "Abstract" heading is dropped, markup is stripped, and the text is escaped like any other field.
 
 ## Types
 

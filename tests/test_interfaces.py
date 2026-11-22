@@ -126,7 +126,16 @@ class CliTest(_OfflineConfig):
             args.func(args)
         self.assertEqual(fake.call_args[0][3].rrf_k, 7)
         self.assertFalse(fake.call_args.kwargs["bibtex"])
+        self.assertFalse(fake.call_args.kwargs["bibtex_abstracts"])
         self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["rrf_k"], 60)
+
+    def test_bibtex_abstracts_flag(self) -> None:
+        args = build_parser().parse_args(["search", "q", "--format", "bibtex", "--bibtex-abstracts"])
+        out = io.StringIO()
+        with patch("webminisearch.engine.search", return_value=bib_report()) as fake, redirect_stdout(out):
+            args.func(args)
+        self.assertTrue(fake.call_args.kwargs["bibtex_abstracts"])
+        self.assertEqual(out.getvalue(), BIB_TEXT + "\n")
 
     def test_bibtex_format_and_flag(self) -> None:
         target = OUTPUT_DIR / "cli_bib" / "report.bib"
@@ -204,8 +213,10 @@ class McpTest(unittest.TestCase):
         with patch("webminisearch.engine.search", return_value=bib_report()) as fake:
             self.assertEqual(search(["q"], output_format="bibtex"), BIB_TEXT + "\n")
             self.assertTrue(fake.call_args.kwargs["bibtex"])
-            data = json.loads(search(["q"], output_format="json", bibtex=True))
+            self.assertFalse(fake.call_args.kwargs["bibtex_abstracts"])
+            data = json.loads(search(["q"], output_format="json", bibtex=True, bibtex_abstracts=True))
         self.assertTrue(fake.call_args.kwargs["bibtex"])
+        self.assertTrue(fake.call_args.kwargs["bibtex_abstracts"])
         self.assertEqual(data["results"][0]["bibtex"]["key"], "a2024title")
 
     def test_errors_become_tool_errors(self) -> None:
@@ -265,6 +276,7 @@ class GuiTest(_OfflineConfig):
         self.assertEqual(sources, ["arxiv", "wikipedia"])
         self.assertEqual(fake.call_args.kwargs["config"].rrf_k, 10)
         self.assertFalse(fake.call_args.kwargs["bibtex"])
+        self.assertFalse(fake.call_args.kwargs["bibtex_abstracts"])
         self.assertFalse(at.code)
         self.assertNotIn("Download BibTeX", [b.label for b in at.get("download_button")])
         self.assertEqual(len(at.dataframe[0].value), 1)
@@ -275,10 +287,14 @@ class GuiTest(_OfflineConfig):
         with patch("webminisearch.engine.search", return_value=bib_report()) as fake:
             at = self._app().run()
             at.text_area(key="queries").set_value("q")
-            at.checkbox(key="include_bibtex").check()
+            self.assertTrue(at.checkbox(key="include_abstracts").disabled)
+            at.checkbox(key="include_bibtex").check().run()
+            self.assertFalse(at.checkbox(key="include_abstracts").disabled)
+            at.checkbox(key="include_abstracts").check()
             at.button(key="search").click().run()
         self.assertFalse(at.exception)
         self.assertTrue(fake.call_args.kwargs["bibtex"])
+        self.assertTrue(fake.call_args.kwargs["bibtex_abstracts"])
         self.assertEqual(at.code[0].value, BIB_TEXT)
         self.assertIn("BibTeX from the sources' metadata (DOI 10.1234/x lookup failed: HTTP 503)",
                       [c.value for c in at.caption])

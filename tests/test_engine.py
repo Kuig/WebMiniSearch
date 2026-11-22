@@ -39,6 +39,9 @@ class EngineTest(unittest.TestCase):
         head.assert_not_called()  # web results without a DOI need no lookup
         self.assertEqual([r.bibtex.origin for r in report.results], ["web", "web"])
         self.assertTrue(report.results[0].bibtex.text.startswith("@misc{"))
+        self.alpha.answers["q1"][0].snippet = "An excerpt."
+        with_abstracts = search("q1", ["alpha"], config=offline_config(), bibtex_abstracts=True)
+        self.assertIn("annote = {An excerpt.}", with_abstracts.results[0].bibtex.text)
 
     def test_ranks_are_assigned_and_lists_truncated(self) -> None:
         report = search("q1", ["alpha"], max_results=1, config=offline_config())

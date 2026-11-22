@@ -15,6 +15,15 @@ def ranked(query: str, source: str, urls: list[str]) -> ResultList:
 
 
 class FuseTest(unittest.TestCase):
+    def test_longest_abstract_wins(self) -> None:
+        lists = [
+            ResultList("q", "a", [hit("https://x.org/p", doi="10.1234/p", abstract="Short.", rank=1)]),
+            ResultList("q", "b", [hit("https://y.org/p", doi="10.1234/p", abstract="A longer abstract.", rank=2)]),
+            ResultList("q", "c", [hit("https://z.org/p", doi="10.1234/p", rank=1)]),
+        ]
+        self.assertEqual(fuse(lists, ["q"], ["a", "b", "c"])[0].abstract, "A longer abstract.")
+        self.assertEqual(fuse([ranked("q", "a", ["https://x.org"])], ["q"], ["a"])[0].abstract, "")
+
     def test_consensus_beats_a_single_first_place(self) -> None:
         lists = [
             ranked("q", "a", ["https://solo.org", "https://shared.org", "https://c.org"]),

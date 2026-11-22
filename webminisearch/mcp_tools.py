@@ -31,6 +31,7 @@ def register_tools(mcp: object) -> None:
         max_results: int | None = None,
         output_format: str = "markdown",
         bibtex: bool = False,
+        bibtex_abstracts: bool = False,
     ) -> str:
         """Search the web, Wikipedia and academic indexes, and rank the merged results.
 
@@ -59,6 +60,9 @@ def register_tools(mcp: object) -> None:
                 entry_type, text, origin ('doi', 'metadata' or 'web') and note (why a richer
                 origin was not used). DOI lookups run one at a time, about one to four
                 seconds per scholarly result.
+            bibtex_abstracts: Also put the abstract in each entry (the one registered with
+                the DOI, else the one a source reported), or the result's snippet as
+                'annote' when there is none. Implies bibtex; costs no extra request.
 
         Returns:
             The ranked report in the requested format.
@@ -69,7 +73,8 @@ def register_tools(mcp: object) -> None:
 
             if output_format not in SEARCH_FORMATS:
                 raise ValueError(f"output_format must be one of {', '.join(SEARCH_FORMATS)}")
-            report = search(queries, sources, max_results, bibtex=bibtex or output_format == "bibtex")
+            report = search(queries, sources, max_results, bibtex=bibtex or output_format == "bibtex",
+                            bibtex_abstracts=bibtex_abstracts)
             if output_format == "bibtex":
                 return render_bibtex(report)
             return report.to_json() if output_format == "json" else render_markdown(report)

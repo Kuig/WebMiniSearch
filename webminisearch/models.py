@@ -13,6 +13,7 @@ class SearchHit:
         title: Result title.
         url: Result URL.
         snippet: Short description or abstract excerpt.
+        abstract: The whole abstract, only from sources that report a real one.
         doi: DOI, lowercase, when the source reports one.
         arxiv_id: arXiv identifier without version, when known.
         authors: Author names, for scholarly sources.
@@ -27,6 +28,7 @@ class SearchHit:
     title: str
     url: str
     snippet: str = ""
+    abstract: str = ""
     doi: str | None = None
     arxiv_id: str | None = None
     authors: list[str] = field(default_factory=list)
@@ -97,6 +99,7 @@ class RankedResult:
         year: Publication year, from the first occurrence that had it.
         venue: Venue, from the first occurrence that had it.
         citation_count: Highest citation count any source reported; not used for ranking.
+        abstract: The longest whole abstract any source reported, or ``""``.
         bibtex: BibTeX entry, only when the search asked for one.
     """
 
@@ -116,6 +119,7 @@ class RankedResult:
     year: int | None = None
     venue: str | None = None
     citation_count: int | None = None
+    abstract: str = ""
     bibtex: BibEntry | None = None
 
 

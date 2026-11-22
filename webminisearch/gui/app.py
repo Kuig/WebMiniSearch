@@ -132,6 +132,7 @@ st.session_state.setdefault("report", None)
 st.session_state.setdefault("error", None)
 st.session_state.setdefault("queries", "")
 st.session_state.setdefault("include_bibtex", False)
+st.session_state.setdefault("include_abstracts", False)
 st.session_state.setdefault("sources", _default_sources(config, available))
 for field_name in _SETTING_FIELDS:
     st.session_state.setdefault(field_name, getattr(config, field_name))
@@ -197,10 +198,14 @@ with st.sidebar:
 st.title("WebMiniSearch")
 st.text_area("Queries, one per line", key="queries", height=120,
              placeholder="retrieval augmented generation\nRAG survey")
-st.checkbox("Include BibTeX", key="include_bibtex",
-            help="Build a BibTeX entry for every result: from the DOI's agency when a DOI is known, "
-                 "else from the sources' metadata, else from the title and URL. "
-                 "DOI lookups run one at a time, about one to four seconds each.")
+with st.container(horizontal=True):
+    st.checkbox("Include BibTeX", key="include_bibtex",
+                help="Build a BibTeX entry for every result: from the DOI's agency when a DOI is known, "
+                     "else from the sources' metadata, else from the title and URL. "
+                     "DOI lookups run one at a time, about one to four seconds each.")
+    st.checkbox("With abstracts", key="include_abstracts", disabled=not st.session_state.include_bibtex,
+                help="Put the abstract in each entry (registered with the DOI, else reported by a source), "
+                     "or the snippet as annote when there is none. Costs no extra request.")
 
 if st.button("Search", type="primary", icon=":material/search:", key="search"):
     queries = [line for line in st.session_state.queries.splitlines() if line.strip()]
@@ -212,8 +217,11 @@ if st.button("Search", type="primary", icon=":material/search:", key="search"):
         run_config = _sidebar_config(config, available)
         with st.status("Searching", expanded=False) as status:
             try:
-                st.session_state.report = engine.search(queries, run_config.default_sources, config=run_config,
-                                                        bibtex=st.session_state.include_bibtex)
+                with_bibtex = st.session_state.include_bibtex
+                st.session_state.report = engine.search(
+                    queries, run_config.default_sources, config=run_config, bibtex=with_bibtex,
+                    bibtex_abstracts=with_bibtex and st.session_state.include_abstracts,
+                )
                 st.session_state.error = None
                 status.update(label="Search complete", state="complete")
             except Exception as exc:

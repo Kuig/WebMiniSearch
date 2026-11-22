@@ -43,7 +43,7 @@ def cmd_search(args: argparse.Namespace) -> None:
         if args.rrf_k is not None:
             config = replace(config, rrf_k=args.rrf_k)
         report = search(args.queries, args.sources, args.max_results, config,
-                        bibtex=args.bibtex or args.format == "bibtex")
+                        bibtex=args.bibtex or args.format == "bibtex", bibtex_abstracts=args.bibtex_abstracts)
         if args.format == "bibtex":
             text = render_bibtex(report)
         else:
@@ -128,6 +128,9 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.add_argument("--bibtex", action="store_true",
                                help="Add a BibTeX entry to every result: DOI metadata, else the sources' "
                                     "metadata, else title and URL.")
+    search_parser.add_argument("--bibtex-abstracts", action="store_true",
+                               help="Add BibTeX entries with the abstract (from the DOI record, else the "
+                                    "sources), or the snippet as annote when there is none. Implies --bibtex.")
     search_parser.add_argument("--output", default=None, help="Write the report to this file instead of stdout.")
     search_parser.add_argument("--rrf-k", type=int, default=None,
                                help="Rank fusion constant k. Default: rrf_k in config.json.")

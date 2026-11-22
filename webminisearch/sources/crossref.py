@@ -6,7 +6,7 @@ from typing import Any
 from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, clean_text, parse_count
+from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, abstract_text, clean_text, parse_count
 
 _SELECT = "DOI,title,URL,container-title,author,issued,abstract,is-referenced-by-count"
 
@@ -38,7 +38,8 @@ def parse_crossref(data: Any) -> list[SearchHit]:
         hits.append(SearchHit(
             title=clean_text(titles[0]) if titles else (doi or ""),
             url=item.get("URL") or (f"https://doi.org/{doi}" if doi else ""),
-            snippet=clean_text(item.get("abstract"), SNIPPET_MAX_CHARS),
+            snippet=clean_text(abstract_text(item.get("abstract")), SNIPPET_MAX_CHARS),
+            abstract=abstract_text(item.get("abstract")),
             doi=doi,
             authors=[name for name in (_author(a) for a in item.get("author") or []) if name],
             year=_year(item.get("issued")),

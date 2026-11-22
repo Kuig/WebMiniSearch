@@ -31,7 +31,8 @@ CROSSREF_HOST = "https://api.crossref.org/v1/works/x/transform"
 
 def result(url: str, title: str = "A title", **fields) -> RankedResult:  # noqa: ANN003
     fields.setdefault("urls", [url])
-    return RankedResult(key=f"url:{url}", global_rank=1, score=0.1, title=title, url=url, snippet="",
+    return RankedResult(key=f"url:{url}", global_rank=1, score=0.1, title=title, url=url,
+                        snippet=fields.pop("snippet", ""),
                         appearances=1, sources=fields.pop("sources", ["duckduckgo"]), per_query=[], **fields)
 
 
@@ -206,6 +207,32 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(paper.bibtex.origin, "doi")
         self.assertIn("author = {Ann Lee},", paper.bibtex.text)
         self.assertEqual(paper.bibtex.key, "leerag")
+
+    def test_abstracts_doi_first_then_sources_then_snippet_as_annote(self) -> None:
+        preprint = result("https://arxiv.org/abs/2005.11401", arxiv_id="2005.11401", sources=["arxiv"],
+                          abstract="The source's abstract.")
+        article = result("https://www.nature.com/articles/nature14539", doi="10.1038/nature14539",
+                         sources=["openalex"], abstract="Deep learning allows models & more.")
+        page = result("https://en.wikipedia.org/wiki/RAG", "RAG", venue="Wikipedia", snippet="A search excerpt.")
+        bare = result("https://example.org", "Bare")
+        with patch("webminisearch.bibtex.head_location", side_effect=["https://data.crosscite.org/x", CROSSREF_HOST]), \
+                patch("webminisearch.bibtex.get_json",
+                      side_effect=[load_json("csl_datacite_arxiv.json"), load_json("csl_crossref.json")]):
+            attach_bibtex([preprint, article, page, bare], self.config, ACCESSED, abstracts=True)
+        self.assertIn("abstract = {Large pre-trained language models", preprint.bibtex.text)  # DataCite's
+        self.assertNotIn("The source's abstract", preprint.bibtex.text)
+        self.assertIn("  abstract = {Deep learning allows models \\& more.}\n}", article.bibtex.text)
+        self.assertIn("  annote = {A search excerpt.}\n}", page.bibtex.text)
+        self.assertNotIn("abstract", page.bibtex.text)
+        self.assertNotIn("annote", bare.bibtex.text)
+
+    def test_no_abstract_without_the_option(self) -> None:
+        preprint = result("https://arxiv.org/abs/2005.11401", arxiv_id="2005.11401", sources=["arxiv"],
+                          abstract="The source's abstract.", snippet="Excerpt.")
+        self._attach([preprint], ["https://data.crosscite.org/x"], [load_json("csl_datacite_arxiv.json")])
+        self.assertNotIn("abstract =", preprint.bibtex.text)
+        self.assertNotIn("annote", preprint.bibtex.text)
+        self.assertTrue(csl_to_entry(load_json("csl_datacite_arxiv.json")).fields["abstract"].startswith("Large"))
 
     def test_registered_doi_not_found_is_noted(self) -> None:
         paper = result("https://x.org/p", "Paper", doi="10.5555/x", sources=["crossref"])

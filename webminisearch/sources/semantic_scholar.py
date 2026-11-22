@@ -6,7 +6,14 @@ from typing import Any
 from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_arxiv_id, normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, clean_text, parse_count, parse_year
+from webminisearch.sources.base import (
+    SNIPPET_MAX_CHARS,
+    Source,
+    abstract_text,
+    clean_text,
+    parse_count,
+    parse_year,
+)
 
 _FIELDS = "title,url,abstract,year,venue,authors,externalIds,citationCount"
 
@@ -28,6 +35,7 @@ def parse_semantic_scholar(data: Any) -> list[SearchHit]:
             title=clean_text(paper.get("title")),
             url=paper.get("url") or f"https://www.semanticscholar.org/paper/{paper_id}",
             snippet=clean_text(paper.get("abstract"), SNIPPET_MAX_CHARS),
+            abstract=abstract_text(paper.get("abstract")),
             doi=normalize_doi(external.get("DOI")),
             arxiv_id=normalize_arxiv_id(external.get("ArXiv")),
             authors=[a.get("name", "") for a in paper.get("authors") or [] if a.get("name")],

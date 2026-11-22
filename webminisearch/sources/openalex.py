@@ -6,7 +6,14 @@ from typing import Any
 from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, clean_text, parse_count, parse_year
+from webminisearch.sources.base import (
+    SNIPPET_MAX_CHARS,
+    Source,
+    abstract_text,
+    clean_text,
+    parse_count,
+    parse_year,
+)
 
 _SELECT = (
     "id,doi,display_name,publication_year,primary_location,authorships,"
@@ -42,11 +49,12 @@ def parse_openalex(data: Any) -> list[SearchHit]:
     for work in data.get("results") or []:
         location = work.get("primary_location") or {}
         venue = (location.get("source") or {}).get("display_name") or location.get("raw_source_name")
+        abstract = abstract_text(abstract_from_inverted_index(work.get("abstract_inverted_index")))
         hits.append(SearchHit(
             title=clean_text(work.get("display_name")),
             url=location.get("landing_page_url") or work.get("doi") or work.get("id", ""),
-            snippet=clean_text(abstract_from_inverted_index(work.get("abstract_inverted_index")),
-                               SNIPPET_MAX_CHARS),
+            snippet=clean_text(abstract, SNIPPET_MAX_CHARS),
+            abstract=abstract,
             doi=normalize_doi(work.get("doi")),
             authors=[
                 a["author"]["display_name"]

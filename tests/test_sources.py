@@ -7,7 +7,15 @@ from _support import INPUT_DIR, load_bytes, load_json, offline_config, setUpModu
 
 from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources, usable_sources
 from webminisearch.sources.arxiv import build_arxiv_query, parse_arxiv
-from webminisearch.sources.base import SourceError, clean_text, fact_snippet, parse_count, parse_year, plain_text
+from webminisearch.sources.base import (
+    SourceError,
+    abstract_text,
+    clean_text,
+    fact_snippet,
+    parse_count,
+    parse_year,
+    plain_text,
+)
 from webminisearch.sources.crossref import parse_crossref
 from webminisearch.sources.duckduckgo import parse_duckduckgo, resolve_result_url
 from webminisearch.sources.europe_pmc import build_europe_pmc_query, build_europe_pmc_title_query, parse_europe_pmc
@@ -21,6 +29,37 @@ from webminisearch.sources.semantic_scholar import parse_semantic_scholar
 from webminisearch.sources.stackexchange import parse_stackexchange
 from webminisearch.sources.wikidata import parse_wikidata
 from webminisearch.sources.wikipedia import parse_mediawiki_search
+
+
+class AbstractTest(unittest.TestCase):
+    def test_abstract_text_drops_the_heading_and_keeps_everything(self) -> None:
+        self.assertEqual(abstract_text("<jats:title>Abstract</jats:title><jats:p>We show &amp; tell.</jats:p>"),
+                         "We show & tell.")
+        self.assertEqual(abstract_text("Abstract: Text."), "Text.")
+        self.assertEqual(abstract_text("Abstractions matter."), "Abstractions matter.")
+        self.assertEqual(len(abstract_text("word " * 400)), 1999)
+
+    def test_scholarly_parsers_keep_the_whole_abstract(self) -> None:
+        parsed = {
+            "arxiv": parse_arxiv(load_bytes("arxiv.xml")),
+            "crossref": parse_crossref(load_json("crossref.json")),
+            "openalex": parse_openalex(load_json("openalex.json")),
+            "semantic_scholar": parse_semantic_scholar(load_json("semantic_scholar.json")),
+            "europe_pmc": parse_europe_pmc(load_json("europe_pmc.json")),
+            "ietf_rfc": parse_ietf_rfc(load_json("ietf_rfc.json")),
+        }
+        for name, hits in parsed.items():
+            with self.subTest(source=name):
+                with_abstract = [h for h in hits if h.abstract]
+                self.assertTrue(with_abstract)
+                for h in with_abstract:
+                    self.assertTrue(h.abstract.startswith(h.snippet.rstrip("…")))
+                    self.assertFalse(h.abstract.endswith("…"))
+        self.assertGreater(len(parsed["arxiv"][0].abstract), 1000)  # the snippet stops at 500
+
+    def test_other_parsers_leave_it_empty(self) -> None:
+        self.assertFalse(any(h.abstract for h in parse_duckduckgo(load_bytes("duckduckgo.html").decode("utf-8"))))
+        self.assertFalse(any(h.abstract for h in parse_github(load_json("github.json"))))
 
 
 class HelpersTest(unittest.TestCase):
