@@ -95,7 +95,8 @@ class SearchConfig:
         max_results: Results requested from each source for each query.
         rrf_k: Reciprocal Rank Fusion constant; larger values flatten the
             advantage of top positions and reward agreement between lists.
-        source_weights: Per-source multiplier of the fusion score (default 1.0).
+        source_weights: Per-source multiplier of the fusion score; a missing source
+            uses its own ``Source.default_weight``.
         timeout: Network timeout in seconds for each request.
         max_retries: Retries on rate limits, server errors and dropped connections.
         max_workers: Parallel (query, source) requests.

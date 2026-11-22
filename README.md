@@ -73,7 +73,7 @@ This makes the `webminisearch` command available inside the virtual environment.
 | `default_sources` | Sources and groups searched when none are given |
 | `max_results` | Results requested from each source for each query (1 to 100) |
 | `rrf_k` | Fusion constant `k` |
-| `source_weights` | Per-source score multiplier, for example `{"wikipedia": 0.5}`; missing sources weigh 1.0 |
+| `source_weights` | Per-source score multiplier, for example `{"crossref": 0.5}`; missing sources keep their default weight (see [Ranking](#ranking)) |
 | `timeout`, `max_retries` | Per-request timeout in seconds, and retries on rate limits and server errors |
 | `max_workers` | Requests run in parallel |
 | `region`, `safesearch` | Passed to the web engines (`region` as `us-en`, `it-it`, ...; `safesearch` as `on`, `moderate`, `off`) |
@@ -234,7 +234,17 @@ Each (query, source) pair produces a ranked list. A result's score is the sum, o
 weight(source) / (k + rank)
 ```
 
-This is Reciprocal Rank Fusion. It rewards agreement: with the default `k = 60`, a result placed second by three engines (3 / 62 = 0.048) outranks one placed first by a single engine (1 / 61 = 0.016). A larger `k` strengthens this; a smaller one gives top positions more weight. Each source weighs 1 except `google_ai`, which weighs 2; `source_weights` overrides either. Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
+This is Reciprocal Rank Fusion. It rewards agreement: with the default `k = 60`, a result placed second by three engines (3 / 62 = 0.048) outranks one placed first by a single engine (1 / 61 = 0.016). A larger `k` strengthens this; a smaller one gives top positions more weight. Each source has a default weight, and `source_weights` overrides it:
+
+| Weight | Sources |
+|---|---|
+| 2 | `google_ai` |
+| 1.5 | `semantic_scholar`, `openalex` |
+| 1 | `arxiv`, `crossref`, `duckduckgo`, `brave`, `mojeek`, `startpage` (and the disabled web engines) |
+| 0.75 | `europe_pmc` |
+| 0.5 | `wikipedia` |
+
+The academic and Wikipedia weights come from a benchmark run on 2026-11-22: 12 queries per batch, each source queried on its own, top 5 graded by hand. Semantic Scholar and OpenAlex put all six known papers first. Crossref returns many non-papers (figures, tables, commentaries). Europe PMC sorts newest first and matches full texts, so it is strong on biomedical queries only. Wikipedia's first hit is often right, but the hits after it are mostly noise. `brave`, `mojeek` and `startpage` were blocked on every request and could not be judged, so they keep weight 1. With `k = 60` weights act strongly when lists do not overlap: a source's first hit at weight 0.5 scores 0.5 / 61 = 0.008, below the tenth hit of a source at weight 1 (1 / 70 = 0.014). Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
 
 Engines that resell the same index count as separate lists: DuckDuckGo serves Bing results, Startpage serves Google's. If a release of `ddgs` re-enables `bing` or `google`, select only one of each pair, or lower its weight, so that the same index does not count twice.
 

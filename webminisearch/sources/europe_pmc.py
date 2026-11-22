@@ -57,6 +57,7 @@ class EuropePmcSource(Source):
     kind = "academic"
     description = "Europe PMC life-science literature (Europe PMC REST API)"
     upstream = "europe_pmc"
+    default_weight = 0.75
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         data = self._get_json(

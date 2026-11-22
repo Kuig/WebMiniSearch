@@ -51,6 +51,7 @@ class SemanticScholarSource(Source):
     upstream = "semantic_scholar"
     key_field = "semantic_scholar_api_key"
     min_interval = 1.0
+    default_weight = 1.5
     min_retries = 3
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:

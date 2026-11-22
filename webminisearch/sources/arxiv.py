@@ -11,10 +11,18 @@ from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, SourceError, c
 
 _NS = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 _TERM_RE = re.compile(r"[\w\-.]+", re.UNICODE)
+_STOP_WORDS = frozenset(
+    "a an and are as at be but by for if in into is it no not of on or such "
+    "that the their then there these they this to was will with".split()
+)
+"""Lucene's English stop words. arXiv does not index them, so ``all:for`` in an
+AND chain empties the result list (``attention is all you need`` found nothing)."""
 
 
 def build_arxiv_query(query: str) -> str:
     """Translate free text into an arXiv ``search_query`` matching every term.
+
+    Stop words are dropped, unless the query has nothing else.
 
     Args:
         query: Free-text query.
@@ -28,6 +36,7 @@ def build_arxiv_query(query: str) -> str:
     terms = _TERM_RE.findall(query)
     if not terms:
         raise SourceError("query has no searchable term for arXiv")
+    terms = [t for t in terms if t.lower() not in _STOP_WORDS] or terms
     return " AND ".join(f"all:{term}" for term in terms)
 
 

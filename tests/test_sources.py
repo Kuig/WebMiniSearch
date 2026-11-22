@@ -68,6 +68,9 @@ class ParserTest(unittest.TestCase):
 
     def test_arxiv_query(self) -> None:
         self.assertEqual(build_arxiv_query("RAG (survey)"), "all:RAG AND all:survey")
+        self.assertEqual(build_arxiv_query("Attention is all you need"),
+                         "all:Attention AND all:all AND all:you AND all:need")
+        self.assertEqual(build_arxiv_query("to be or not"), "all:to AND all:be AND all:or AND all:not")
         with self.assertRaises(SourceError):
             build_arxiv_query("()")
 
@@ -228,6 +231,15 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(arxiv.groups, ["academic", "all"])
         self.assertEqual((arxiv.default_weight, arxiv.weight), (1.0, 0.5))
         self.assertEqual((infos["openalex"].usable, infos["openalex"].key_set), (True, False))
+
+    def test_benchmarked_default_weights(self) -> None:
+        weights = {i.name: i.default_weight for i in list_sources(offline_config())}
+        self.assertEqual(
+            {name: weights[name] for name in ("semantic_scholar", "openalex", "arxiv", "crossref",
+                                              "europe_pmc", "wikipedia", "duckduckgo", "brave")},
+            {"semantic_scholar": 1.5, "openalex": 1.5, "arxiv": 1.0, "crossref": 1.0,
+             "europe_pmc": 0.75, "wikipedia": 0.5, "duckduckgo": 1.0, "brave": 1.0},
+        )
 
     def test_usable_sources(self) -> None:
         with patch.object(SOURCES["brave"], "unavailable_reason", return_value="disabled"):

@@ -68,6 +68,7 @@ class OpenAlexSource(Source):
     description = "OpenAlex scholarly works (OpenAlex API)"
     upstream = "openalex"
     key_field = "openalex_api_key"
+    default_weight = 1.5
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         data = self._get_json(

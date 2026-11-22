@@ -41,6 +41,7 @@ class WikipediaSource(Source):
     kind = "encyclopedia"
     description = "Wikipedia articles (MediaWiki search API)"
     upstream = "wikipedia"
+    default_weight = 0.5
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         language = config.wikipedia_language
