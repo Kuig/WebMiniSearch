@@ -62,9 +62,11 @@ class ConfigTest(unittest.TestCase):
 
     def test_validate(self) -> None:
         SearchConfig().validate()
+        SearchConfig(stackexchange_site="math.stackexchange").validate()
         for bad in ({"max_results": 0}, {"rrf_k": -1}, {"timeout": 0}, {"max_workers": 0},
                     {"wikipedia_language": "en.evil.com/x"}, {"source_weights": {"a": -1.0}},
-                    {"safesearch": "strict"}):
+                    {"safesearch": "strict"}, {"stackexchange_site": "stackoverflow.com/x?y"},
+                    {"stackexchange_site": ""}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 SearchConfig(**bad).validate()
 

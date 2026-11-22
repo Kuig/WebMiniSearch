@@ -8,33 +8,51 @@ from webminisearch.sources.base import Source, SourceError
 from webminisearch.sources.crossref import CrossrefSource
 from webminisearch.sources.duckduckgo import DuckDuckGoSource
 from webminisearch.sources.europe_pmc import EuropePmcSource
+from webminisearch.sources.github import GitHubSource
 from webminisearch.sources.google_ai import GoogleAiSource
+from webminisearch.sources.hackernews import HackerNewsSource
+from webminisearch.sources.ietf_rfc import IetfRfcSource
+from webminisearch.sources.mdn import MdnSource
+from webminisearch.sources.nvd import NvdSource
 from webminisearch.sources.openalex import OpenAlexSource
 from webminisearch.sources.semantic_scholar import SemanticScholarSource
+from webminisearch.sources.stackexchange import StackExchangeSource
+from webminisearch.sources.wikidata import WikidataSource
 from webminisearch.sources.wikipedia import WikipediaSource
+from webminisearch.sources.wiktionary import WiktionarySource
 
 SOURCES: dict[str, Source] = {
     source.name: source
     for source in [
         DuckDuckGoSource(),
         WikipediaSource(),
+        WikidataSource(),
+        WiktionarySource(),
         ArxivSource(),
         SemanticScholarSource(),
         OpenAlexSource(),
         CrossrefSource(),
         EuropePmcSource(),
+        StackExchangeSource(),
+        GitHubSource(),
+        HackerNewsSource(),
+        MdnSource(),
+        IetfRfcSource(),
+        NvdSource(),
         GoogleAiSource(),
     ]
 }
 """Every source by name. Instances are shared so their throttles apply process-wide."""
 
 GROUPS: dict[str, list[str]] = {
-    "web": [name for name, s in SOURCES.items() if s.kind == "web"],
-    "academic": [name for name, s in SOURCES.items() if s.kind == "academic"],
-    "ai": [name for name, s in SOURCES.items() if s.kind == "ai"],
+    **{kind: [name for name, s in SOURCES.items() if s.kind == kind]
+       for kind in dict.fromkeys(s.kind for s in SOURCES.values())},
     "all": list(SOURCES),
 }
-"""Group names usable wherever a source name is accepted; unavailable members are skipped."""
+"""Group names usable wherever a source name is accepted; unavailable members are skipped.
+
+There is one group per source kind, named after it, in registry order, plus ``all``.
+"""
 
 
 def resolve_sources(names: list[str]) -> list[Source]:

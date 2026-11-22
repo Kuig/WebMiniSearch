@@ -28,6 +28,20 @@ class LiveTest(unittest.TestCase):
                 if name in ("semantic_scholar", "openalex", "crossref", "europe_pmc"):
                     self.assertTrue(any(h.citation_count is not None for h in hits))
 
+    def test_each_reference_technical_and_standards_source_answers(self) -> None:
+        config = SearchConfig.load()
+        queries = {
+            "wikidata": "Alan Turing", "wiktionary": "idempotent", "stackexchange": "git undo last commit",
+            "github": "python http library", "hackernews": "sqlite", "mdn": "fetch",
+            "ietf_rfc": "HTTP semantics", "nvd": "openssl heartbleed",
+        }
+        for name, query in queries.items():
+            source = SOURCES[name]
+            with self.subTest(source=name), source.throttle:
+                hits = source.search(query, 3, config)
+                self.assertTrue(hits)
+                self.assertTrue(all(h.url.startswith("http") and h.title for h in hits))
+
     def test_duckduckgo_answers(self) -> None:
         source = SOURCES["duckduckgo"]
         with source.throttle:

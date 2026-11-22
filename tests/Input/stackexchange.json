@@ -1,0 +1,50 @@
+{
+  "items": [
+    {
+      "tags": [
+        "python",
+        "http",
+        "python-requests"
+      ],
+      "is_answered": true,
+      "answer_count": 6,
+      "score": 126,
+      "creation_date": 1398338346,
+      "question_id": 23267409,
+      "link": "https://stackoverflow.com/questions/23267409/how-to-implement-retry-mechanism-into-python-requests-library",
+      "title": "How to implement retry mechanism into Python Requests library?",
+      "body": "<p>I would like to add a retry mechanism to Python <a href=\"https://requests.readthedocs.io/en/latest/\" rel=\"noreferrer\">Requests</a> library, so scripts that are using it will retry for non-fatal errors.</p>\n<p>At this moment I do consider three kind of errors to be recoverable:</p>\n<ul>\n<li>HTTP return codes 502, 503, 504</li>\n<li>host not found (less important now)</li>\n<li>request timeout</li>"
+    },
+    {
+      "tags": [
+        "python",
+        "python-requests"
+      ],
+      "is_answered": true,
+      "answer_count": 1,
+      "score": 1,
+      "creation_date": 1570483762,
+      "question_id": 58277382,
+      "link": "https://stackoverflow.com/questions/58277382/python-requests-timeout-doesnt-timeout",
+      "title": "python requests timeout doesn&#39;t timeout",
+      "body": "<p>I wrote a quick test for me to get a better understanding on the python request timeout. My understanding is that the timeout parameter is in seconds thus a timeout of 1 means, if the connection or the read time is more than 1 second an error should be thrown.</p>\n\n<pre><code>import requests\ntry:\n    r = requests.get(\"https://stackoverflow.com/\",timeout=0.1)\n    print(r.elapsed)\nexcept requests"
+    },
+    {
+      "tags": [
+        "python",
+        "python-requests"
+      ],
+      "is_answered": false,
+      "answer_count": 0,
+      "score": 0,
+      "creation_date": 1477701774,
+      "question_id": 40314921,
+      "link": "https://stackoverflow.com/questions/40314921/python-requests-timeout-incompatibility",
+      "title": "Python-Requests timeout incompatibility",
+      "body": "<p>I'm about ready to throw in the towel and do everything with cURL.</p>\n\n<p>Using python 2.7.12 :: Anaconda 4.1.1 and python-requests 2.11.1 I can't send any requests. <strong>Whether I leave the timeout out or specify it as an int, a float, or a tuple, I get \"ValueError('Timeout value connect was Timeout(connect=70, read=70, total=None), but it must be an int or a float').</strong></p>\n\n<p>I've"
+    }
+  ],
+  "has_more": true,
+  "quota_max": 300,
+  "quota_remaining": 293
+}

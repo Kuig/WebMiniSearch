@@ -1,0 +1,64 @@
+{
+  "batchcomplete": true,
+  "continue": {
+    "gsroffset": 4,
+    "continue": "gsroffset||"
+  },
+  "query": {
+    "pages": [
+      {
+        "pageid": 8455,
+        "ns": 0,
+        "title": "Q7251",
+        "index": 1,
+        "entityterms": {
+          "label": [
+            "Alan Turing"
+          ],
+          "description": [
+            "English computer scientist (1912–1954)"
+          ]
+        }
+      },
+      {
+        "pageid": 184497,
+        "ns": 0,
+        "title": "Q185667",
+        "index": 2,
+        "entityterms": {
+          "label": [
+            "Turing Award"
+          ],
+          "description": [
+            "computer science award"
+          ]
+        }
+      },
+      {
+        "pageid": 195418,
+        "ns": 0,
+        "title": "Q197970",
+        "index": 4,
+        "entityterms": {
+          "label": [
+            "Turing completeness"
+          ],
+          "description": [
+            "ability of a computing system to simulate Turing machines"
+          ]
+        }
+      },
+      {
+        "pageid": 1036527,
+        "ns": 0,
+        "title": "Q1088636",
+        "index": 3,
+        "entityterms": {
+          "description": [
+            "asteroid"
+          ]
+        }
+      }
+    ]
+  }
+}

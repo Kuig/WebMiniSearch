@@ -15,21 +15,35 @@ The same document found by several sources is merged into one result, matched by
 | Source | Kind | Access | Notes |
 |---|---|---|---|
 | `duckduckgo` | web | scraped HTML page | Serves Bing results; one page, about 10 results per query |
-| `wikipedia` | encyclopedia | MediaWiki API | Language set by `wikipedia_language` |
+| `wikipedia` | reference | MediaWiki API | Language set by `wikipedia_language` |
+| `wikidata` | reference | MediaWiki API (full-text search) | Items with label and description; finds an item by its description too. Labels in `wikipedia_language` |
+| `wiktionary` | reference | MediaWiki API | Dictionary entries; edition set by `wikipedia_language` |
 | `arxiv` | academic | arXiv API | 3 s between requests |
 | `semantic_scholar` | academic | Academic Graph API | API key recommended: anonymous requests are often refused. 1 request per second, retried with backoff |
 | `openalex` | academic | OpenAlex API | Small anonymous allowance; a free key raises it |
 | `crossref` | academic | Crossref REST API | One request per second |
 | `europe_pmc` | academic | Europe PMC REST API | Life sciences; matches title, abstract and authors, exact title phrase first |
+| `stackexchange` | technical | Stack Exchange API | Questions on the site set by `stackexchange_site`; 300 requests a day without a key, 10,000 with a free one |
+| `github` | technical | GitHub search API | Repositories; 6 s between requests (10 a minute without a token) |
+| `hackernews` | technical | Algolia HN search API | Stories, linked to the page they share |
+| `mdn` | technical | MDN site search | MDN Web Docs in English; the API is the site's own, not a documented one |
+| `ietf_rfc` | standards | Datatracker API | RFCs holding the query as a phrase in the title, then in the abstract, oldest first |
+| `nvd` | standards | NVD CVE API 2.0 | CVE records; 6 s between requests without a key |
 | `google_ai` | ai | Gemini with Google Search grounding | Google API key required; **every query is a billed model call**. Weighs 2 by default; keeps every cited page; also writes an answer |
 
-Groups can be used wherever a source name is accepted: `web`, `academic`, `ai` and `all`. Unavailable members of a group are skipped. `all` includes `google_ai`, so it is billed too; no default source is.
+Groups can be used wherever a source name is accepted: one per kind (`web`, `reference`, `academic`, `technical`, `standards`, `ai`) and `all`. Unavailable members of a group are skipped. `all` includes `google_ai`, so it is billed too; no default source is.
 
 `google_ai` asks Gemini to search the web for each query. The pages its answer cites become its ranked list, in order of first citation; Google reports them as redirect links, which are resolved (one HEAD request each, the pages themselves are not fetched) so that they merge with the other sources. Pages known only from Google AI are titled with their domain. Gemini's answer is added to the report under **AI answers**, with the searches it ran; the GUI shows it next to Google's search suggestions, which Google's terms require to be displayed with a grounded answer, and the JSON report carries their HTML.
 
 DuckDuckGo is read from its HTML results page with a plain GET. It needs no API key but can refuse automated traffic: it may answer with a captcha after a few searches in a row, depending on your network. Such a request is reported as a failure, and the other lists are still ranked. Brave, Mojeek and Startpage, scraped through `ddgs`, were removed on 2026-11-22: they refused every request in the tests.
 
 Europe PMC lists its matches newest first and searches full texts. Each query therefore makes two requests: the exact title phrase first, then every word in the title, abstract or author names (stop words dropped). The phrase hits lead the list, so a known paper comes first instead of sinking below this year's articles.
+
+The IETF Datatracker matches substrings and cannot rank by relevance. `ietf_rfc` fetches up to 100 matches, keeps those holding the query as whole words (so `QUIC` does not find `Quick-Start`) and lists them lowest RFC number first, so the base specification leads its extensions: `OAuth 2.0` gives RFC 6749 first. It finds a specification only through words of its title or abstract: `TLS 1.3` does not find RFC 8446, titled "The Transport Layer Security (TLS) Protocol Version 1.3". Every RFC carries its DOI, so it merges with the same RFC from Crossref or OpenAlex.
+
+`nvd` fetches the records named by any CVE id in the query. Otherwise every word must appear in the description, and the API lists matches oldest first with no other order; when they fill more than one page, a second request fetches the newest ones, listed newest first. Nicknames such as "Log4Shell" are not in the descriptions and find nothing.
+
+DBLP was tested on 2026-11-22 and left out: every request got a bot challenge page.
 
 ## Installation
 
@@ -61,6 +75,7 @@ This makes the `webminisearch` command available inside the virtual environment.
     "region": "us-en",
     "safesearch": "moderate",
     "wikipedia_language": "en",
+    "stackexchange_site": "stackoverflow",
     "google_ai_model": "gemini-3.5-flash",
     "google_ai_timeout": 60
 }
@@ -75,7 +90,8 @@ This makes the `webminisearch` command available inside the virtual environment.
 | `timeout`, `max_retries` | Per-request timeout in seconds, and retries on rate limits and server errors |
 | `max_workers` | Requests run in parallel |
 | `region`, `safesearch` | Passed to DuckDuckGo (`region` as `us-en`, `it-it`, ...; `safesearch` as `on`, `moderate`, `off`) |
-| `wikipedia_language` | Wikipedia edition, such as `en` or `it` |
+| `wikipedia_language` | Language of the Wikimedia sources, such as `en` or `it`: the Wikipedia and Wiktionary edition and the Wikidata labels |
+| `stackexchange_site` | Stack Exchange site searched by `stackexchange`, such as `stackoverflow`, `superuser` or `serverfault` |
 | `google_ai_model`, `google_ai_timeout` | Gemini model used by `google_ai`, and the seconds allowed for one call, searches included |
 
 API keys go in `secrets.json` at the project root (never committed; start from `secrets.json.example`), or in environment variables, which take precedence:
@@ -84,7 +100,10 @@ API keys go in `secrets.json` at the project root (never committed; start from `
 {
     "semantic_scholar_api_key": "your-semantic-scholar-api-key-here",
     "openalex_api_key": "your-openalex-api-key-here",
-    "google_api_key": "your-google-api-key-here"
+    "google_api_key": "your-google-api-key-here",
+    "stackexchange_api_key": "your-stackexchange-api-key-here",
+    "github_token": "your-github-token-here",
+    "nvd_api_key": "your-nvd-api-key-here"
 }
 ```
 
@@ -93,8 +112,11 @@ API keys go in `secrets.json` at the project root (never committed; start from `
 | `semantic_scholar_api_key` | `SEMANTIC_SCHOLAR_API_KEY` |
 | `openalex_api_key` | `OPENALEX_API_KEY` |
 | `google_api_key` | `GOOGLE_API_KEY` |
+| `stackexchange_api_key` | `STACKEXCHANGE_API_KEY` |
+| `github_token` | `GITHUB_TOKEN` |
+| `nvd_api_key` | `NVD_API_KEY` |
 
-The Semantic Scholar and OpenAlex keys are optional; the Google key is needed only by `google_ai`. A value still holding the template placeholder is ignored with a warning. The Google key is read by the AI client itself, from `GOOGLE_API_KEY` or from `secrets.json` in the **current working directory**: run the tool from the project folder, give the MCP server that folder as its working directory, or set the environment variable. Both files are looked up in the current working directory first, then at the project root. Saving from the GUI never writes the keys into `config.json`.
+Every key but Google's is optional and only raises the source's limits; the Google key is needed only by `google_ai`. A value still holding the template placeholder is ignored with a warning. The Google key is read by the AI client itself, from `GOOGLE_API_KEY` or from `secrets.json` in the **current working directory**: run the tool from the project folder, give the MCP server that folder as its working directory, or set the environment variable. Both files are looked up in the current working directory first, then at the project root. Saving from the GUI never writes the keys into `config.json`.
 
 ## Usage
 
@@ -191,7 +213,7 @@ Writes the settings, without the API keys, to `config.json` (or `path`) and retu
 
 `list_sources(config=None, usable_only=False) -> list[SourceInfo]`
 Describes every source, in registry order; `usable_only` keeps only the sources a search would try now. `config` supplies the API keys, `default_sources` and `source_weights`; `None` loads them. Each `SourceInfo` has:
-- `name`, `kind` (`web`, `encyclopedia`, `academic` or `ai`), `description`, `upstream` (where the results really come from);
+- `name`, `kind` (`web`, `reference`, `academic`, `technical`, `standards` or `ai`), `description`, `upstream` (where the results really come from);
 - `available`: the installed packages support it;
 - `usable`: available, and its API key set if it needs one;
 - `key_required`, `key_set` (`None` when the source takes no key);
@@ -218,7 +240,7 @@ Render a report as Markdown or JSON.
 webminisearch gui
 ```
 
-The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. The buttons under the sources (`web`, `academic`, `ai`, `all`) replace the selection with that group. The Gemini model is picked from the models your Google key can use, listed once an hour (**Refresh models** reloads the list; listing is not billed); another id can still be typed in. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown.
+The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. The buttons under the sources, one per group, replace the selection with that group. The Gemini model is picked from the models your Google key can use, listed once an hour (**Refresh models** reloads the list; listing is not billed); another id can still be typed in. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown.
 
 ### Windows Integration
 
@@ -237,12 +259,13 @@ This is Reciprocal Rank Fusion. It rewards agreement: with the default `k = 60`,
 | Weight | Sources |
 |---|---|
 | 2 | `google_ai` |
-| 1.5 | `semantic_scholar`, `openalex` |
-| 1 | `arxiv`, `crossref`, `duckduckgo` |
-| 0.75 | `europe_pmc` |
-| 0.5 | `wikipedia` |
+| 1.5 | `semantic_scholar`, `openalex`, `hackernews` |
+| 1.25 | `ietf_rfc` |
+| 1 | `arxiv`, `crossref`, `duckduckgo`, `stackexchange`, `mdn` |
+| 0.75 | `europe_pmc`, `github`, `nvd` |
+| 0.5 | `wikipedia`, `wikidata`, `wiktionary` |
 
-The academic and Wikipedia weights come from a benchmark run on 2026-11-22: 12 queries per batch, each source queried on its own, top 5 graded by hand. Semantic Scholar and OpenAlex put all six known papers first. Crossref returns many non-papers (figures, tables, commentaries). Europe PMC is strong on biomedical queries only; restricting it to title, abstract and authors raised its score (nDCG@5 0.43 → 0.54) but not enough to change its weight. Wikipedia's first hit is often right, but the hits after it are mostly noise. With `k = 60` weights act strongly when lists do not overlap: a source's first hit at weight 0.5 scores 0.5 / 61 = 0.008, below the tenth hit of a source at weight 1 (1 / 70 = 0.014). Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
+The academic and Wikipedia weights come from a benchmark run on 2026-11-22: 12 queries per batch, each source queried on its own, top 5 graded by hand. Semantic Scholar and OpenAlex put all six known papers first. Crossref returns many non-papers (figures, tables, commentaries). Europe PMC is strong on biomedical queries only; restricting it to title, abstract and authors raised its score (nDCG@5 0.43 → 0.54) but not enough to change its weight. Wikipedia's first hit is often right, but the hits after it are mostly noise. The technical, reference and standards sources were measured the same way the same day, one batch per group. Hacker News leads the technical batch: its stories link to well-known articles and documentation. Stack Exchange is steady on how-to questions; MDN is the best source for web APIs and has nothing on anything else; GitHub returns small tutorial repositories for most questions. In the reference batch Wikipedia scores best, then Wikidata, then Wiktionary; their weights are scaled to Wikipedia's 0.5, so both fall to the 0.5 floor. In the standards batch, half RFC and half CVE questions, `ietf_rfc` finds four of the seven known specifications, three of them first; `nvd` finds three of the five known CVEs, one of them first. With `k = 60` weights act strongly when lists do not overlap: a source's first hit at weight 0.5 scores 0.5 / 61 = 0.008, below the tenth hit of a source at weight 1 (1 / 70 = 0.014). Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
 
 Sources that resell the same index count as separate lists: DuckDuckGo serves Bing results. If you add a source built on Bing, select only one of the two, or lower its weight, so that the same index does not count twice.
 

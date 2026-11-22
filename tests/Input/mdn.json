@@ -1,0 +1,40 @@
+{
+  "documents": [
+    {
+      "mdn_url": "/en-US/docs/Web/API/Fetch_API",
+      "score": 43.763004,
+      "title": "Fetch API",
+      "locale": "en-us",
+      "slug": "web/api/fetch_api",
+      "popularity": 0.12247126190169688,
+      "summary": "The Fetch API provides an interface for fetching resources (including across the network). It is a more powerful and flexible replacement for XMLHttpRequest."
+    },
+    {
+      "mdn_url": "/en-US/docs/Web/API/BackgroundFetchManager/fetch",
+      "score": 43.690876,
+      "title": "BackgroundFetchManager: fetch() method",
+      "locale": "en-us",
+      "slug": "web/api/backgroundfetchmanager/fetch",
+      "popularity": 0.0008057633535012563,
+      "summary": "The fetch() method of the BackgroundFetchManager interface initiates a background fetch operation, given one or more URLs or Request objects."
+    },
+    {
+      "mdn_url": "/en-US/docs/Web/API/FetchEvent/FetchEvent",
+      "score": 43.48234,
+      "title": "FetchEvent: FetchEvent() constructor",
+      "locale": "en-us",
+      "slug": "web/api/fetchevent/fetchevent",
+      "popularity": 0.0014541883006975336,
+      "summary": "The FetchEvent() constructor creates a new FetchEvent object."
+    }
+  ],
+  "metadata": {
+    "took_ms": 22,
+    "size": 10,
+    "page": 1,
+    "total": {
+      "value": 970,
+      "relation": "eq"
+    }
+  }
+}

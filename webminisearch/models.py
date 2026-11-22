@@ -137,7 +137,8 @@ class SourceInfo:
 
     Attributes:
         name: Source name, as passed to a search.
-        kind: ``web``, ``encyclopedia``, ``academic`` or ``ai``.
+        kind: ``web``, ``reference``, ``academic``, ``technical``, ``standards``
+            or ``ai``.
         description: What the source searches.
         upstream: Where the results really come from, for web engines that
             resell another index (for example DuckDuckGo serves Bing results).

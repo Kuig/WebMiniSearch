@@ -1,0 +1,41 @@
+{
+  "meta": {
+    "limit": 5,
+    "next": "/api/v1/doc/document/?format=json&title__icontains=transport+layer+security&type=rfc&limit=5&offset=5",
+    "offset": 0,
+    "previous": null,
+    "total_count": 101
+  },
+  "objects": [
+    {
+      "abstract": "This document proposes the addition of new cipher suites to the TLS protocol to support Kerberos-based authentication. [STANDARDS-TRACK]",
+      "name": "rfc2712",
+      "rfc_number": 2712,
+      "title": "Addition of Kerberos Cipher Suites to Transport Layer Security (TLS)",
+      "time": "2026-05-20T15:28:08Z",
+      "pages": 7,
+      "std_level": "/api/v1/name/stdlevelname/ps/",
+      "resource_uri": "/api/v1/doc/document/rfc2712/"
+    },
+    {
+      "abstract": "This document defines the \"Start Transport Layer Security (TLS) Operation\" for LDAP. [STANDARDS-TRACK]",
+      "name": "rfc2830",
+      "rfc_number": 2830,
+      "title": "Lightweight Directory Access Protocol (v3): Extension for Transport Layer Security",
+      "time": "2026-05-20T15:26:57Z",
+      "pages": 12,
+      "std_level": "/api/v1/name/stdlevelname/ps/",
+      "resource_uri": "/api/v1/doc/document/rfc2830/"
+    },
+    {
+      "abstract": "This document describes an extension to the SMTP (Simple Mail Transfer Protocol) service that allows an SMTP server and client to use TLS (Transport Layer Security) to provide private, authenticated communication over the Internet.  This gives SMTP agents the ability to protect some or all of their communications from eavesdroppers and attackers. [STANDARDS-TRACK]",
+      "name": "rfc3207",
+      "rfc_number": 3207,
+      "title": "SMTP Service Extension for Secure SMTP over Transport Layer Security",
+      "time": "2026-05-20T15:23:38Z",
+      "pages": 9,
+      "std_level": "/api/v1/name/stdlevelname/ps/",
+      "resource_uri": "/api/v1/doc/document/rfc3207/"
+    }
+  ]
+}

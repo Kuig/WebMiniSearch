@@ -27,7 +27,8 @@ def _default_sources(config: SearchConfig, available: list[str]) -> list[str]:
 
 
 _SETTING_FIELDS = ("max_results", "rrf_k", "timeout", "max_retries", "max_workers",
-                   "region", "safesearch", "wikipedia_language", "google_ai_model", "google_ai_timeout")
+                   "region", "safesearch", "wikipedia_language", "stackexchange_site",
+                   "google_ai_model", "google_ai_timeout")
 """Settings edited by one sidebar widget each, under a session-state key of the same name."""
 
 
@@ -166,7 +167,10 @@ with st.sidebar:
         st.number_input("Parallel requests", min_value=1, max_value=64, key="max_workers")
         st.text_input("Region", key="region", help="DuckDuckGo region, such as us-en, uk-en or it-it.")
         st.segmented_control("Safe search", options=list(SAFESEARCH_LEVELS), required=True, key="safesearch")
-        st.text_input("Wikipedia language", key="wikipedia_language", help="Language edition, such as en or it.")
+        st.text_input("Wikimedia language", key="wikipedia_language",
+                      help="Language of Wikipedia, Wiktionary and the Wikidata labels, such as en or it.")
+        st.text_input("Stack Exchange site", key="stackexchange_site",
+                      help="Site searched by stackexchange, such as stackoverflow, superuser or serverfault.")
     with st.expander("Google AI"):
         listed_models, models_error = _google_models()
         st.selectbox(

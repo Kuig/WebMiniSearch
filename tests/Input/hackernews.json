@@ -1,0 +1,47 @@
+{
+  "hits": [
+    {
+      "author": "phiresky",
+      "created_at": "2021-05-02T16:43:15Z",
+      "num_comments": 244,
+      "objectID": "27016630",
+      "points": 1812,
+      "story_id": 27016630,
+      "title": "Hosting SQLite databases on GitHub Pages or any static file hoster",
+      "url": "https://phiresky.github.io/blog/2021/hosting-sqlite-databases-on-github-pages/"
+    },
+    {
+      "author": "dpeck",
+      "created_at": "2022-05-09T19:35:41Z",
+      "num_comments": 404,
+      "objectID": "31318708",
+      "points": 1353,
+      "story_id": 31318708,
+      "title": "I'm all-in on server-side SQLite",
+      "url": "https://fly.io/blog/all-in-on-sqlite-litestream/"
+    },
+    {
+      "author": "ropbear",
+      "created_at": "2026-08-12T14:22:30Z",
+      "num_comments": 239,
+      "objectID": "49272832",
+      "points": 1223,
+      "story_id": 49272832,
+      "title": "Tracking down the 16-year-old WAL-reset SQLite bug",
+      "url": "https://tailscale.com/blog/sqlite-wal-reset-bug"
+    },
+    {
+      "author": "x",
+      "created_at": "2019-01-01T00:00:00Z",
+      "num_comments": 3,
+      "objectID": "1",
+      "points": 10,
+      "story_id": 1,
+      "title": "Ask HN: SQLite in production?"
+    }
+  ],
+  "nbHits": 4694,
+  "page": 0,
+  "hitsPerPage": 5,
+  "query": "sqlite"
+}

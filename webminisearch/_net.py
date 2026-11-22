@@ -5,6 +5,7 @@ the User-Agent, timeouts and retries are configured in one place.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import ssl
 import threading
@@ -72,12 +73,26 @@ def _retry_delay(attempt: int, retry_after: str | None) -> float:
     return _BASE_DELAY * 2**attempt
 
 
+def _body(raw: bytes, encoding: str | None) -> bytes:
+    """Undo a gzip ``Content-Encoding``, which some APIs apply even unasked."""
+    if encoding and encoding.strip().lower() == "gzip":
+        try:
+            return gzip.decompress(raw)
+        except (OSError, EOFError) as exc:
+            raise HttpError(f"Corrupt gzip response: {exc}") from exc
+    return raw
+
+
 def _status_message(exc: urllib.error.HTTPError) -> str:
     message = f"HTTP {exc.code}"
     reason = str(exc.reason or "").strip()
     if reason:
         message += f" {reason}"
-    detail = exc.read()[:300].decode("utf-8", errors="replace").strip()
+    try:
+        body = _body(exc.read(), exc.headers.get("Content-Encoding"))
+    except HttpError:
+        body = b""
+    detail = body[:300].decode("utf-8", errors="replace").strip()
     return f"{message}: {detail}" if detail else message
 
 
@@ -101,10 +116,11 @@ def get(
             pages a browser's.
 
     Returns:
-        The response body.
+        The response body, decompressed when the server sent it gzipped.
 
     Raises:
-        HttpError: On a non-retryable HTTP status, or once retries run out.
+        HttpError: On a non-retryable HTTP status, once retries run out, or
+            on a corrupt gzip body.
     """
     if params:
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
@@ -113,7 +129,7 @@ def get(
     for attempt in range(max_retries + 1):
         try:
             with urllib.request.urlopen(request, timeout=timeout, context=ssl_context()) as response:
-                return response.read()
+                return _body(response.read(), response.headers.get("Content-Encoding"))
         except urllib.error.HTTPError as exc:
             with exc:
                 if exc.code not in _RETRYABLE_STATUS or attempt == max_retries:

@@ -7,13 +7,20 @@ from _support import INPUT_DIR, load_bytes, load_json, offline_config, setUpModu
 
 from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources, usable_sources
 from webminisearch.sources.arxiv import build_arxiv_query, parse_arxiv
-from webminisearch.sources.base import SourceError, clean_text, parse_count, parse_year
+from webminisearch.sources.base import SourceError, clean_text, fact_snippet, parse_count, parse_year, plain_text
 from webminisearch.sources.crossref import parse_crossref
 from webminisearch.sources.duckduckgo import parse_duckduckgo, resolve_result_url
 from webminisearch.sources.europe_pmc import build_europe_pmc_query, build_europe_pmc_title_query, parse_europe_pmc
+from webminisearch.sources.github import parse_github
+from webminisearch.sources.hackernews import parse_hackernews
+from webminisearch.sources.ietf_rfc import build_rfc_phrase, parse_ietf_rfc, phrase_pattern, select_rfcs
+from webminisearch.sources.mdn import parse_mdn
+from webminisearch.sources.nvd import parse_nvd
 from webminisearch.sources.openalex import abstract_from_inverted_index, parse_openalex
 from webminisearch.sources.semantic_scholar import parse_semantic_scholar
-from webminisearch.sources.wikipedia import parse_wikipedia
+from webminisearch.sources.stackexchange import parse_stackexchange
+from webminisearch.sources.wikidata import parse_wikidata
+from webminisearch.sources.wikipedia import parse_mediawiki_search
 
 
 class HelpersTest(unittest.TestCase):
@@ -36,15 +43,110 @@ class HelpersTest(unittest.TestCase):
         for value in (None, -1, "n/a", True):
             self.assertIsNone(parse_count(value))
 
+    def test_plain_text_keeps_angle_brackets(self) -> None:
+        self.assertEqual(plain_text("<use>  &amp;\n more"), "<use> & more")
+        self.assertEqual(plain_text("abcdef", max_chars=4), "abc…")
+        self.assertEqual(plain_text(None), "")
+
+    def test_fact_snippet(self) -> None:
+        self.assertEqual(fact_snippet(["3 votes", "", "answered"], "a <b> c"), "[3 votes, answered] a <b> c")
+        self.assertEqual(fact_snippet(["", ""], "Body"), "Body")
+        self.assertEqual(fact_snippet(["1 star"], None), "[1 star]")
+        self.assertLessEqual(len(fact_snippet(["x"], "y" * 2000)), 500)
+
 
 class ParserTest(unittest.TestCase):
     def test_wikipedia(self) -> None:
-        hits = parse_wikipedia(load_json("wikipedia.json"), "en")
+        hits = parse_mediawiki_search(load_json("wikipedia.json"), "en.wikipedia.org", "Wikipedia")
         self.assertEqual(len(hits), 5)
         self.assertEqual(hits[0].url, "https://en.wikipedia.org/wiki/Retrieval-augmented_generation")
         self.assertNotIn("<span", hits[0].snippet)
+        with self.assertRaisesRegex(SourceError, "Wikipedia API error: bad"):
+            parse_mediawiki_search({"error": {"info": "bad"}}, "en.wikipedia.org", "Wikipedia")
+
+    def test_wiktionary(self) -> None:
+        hits = parse_mediawiki_search(load_json("wiktionary.json"), "en.wiktionary.org", "Wiktionary")
+        self.assertEqual([h.title for h in hits], ["serendipity", "serendipity berry", "serendipity berries"])
+        self.assertEqual(hits[1].url, "https://en.wiktionary.org/wiki/serendipity_berry")
+        self.assertEqual(hits[0].venue, "Wiktionary")
+        self.assertNotIn("searchmatch", hits[1].snippet)
+
+    def test_wikidata_sorts_by_search_index_and_falls_back_to_the_id(self) -> None:
+        hits = parse_wikidata(load_json("wikidata.json"))
+        self.assertEqual([h.title for h in hits], ["Alan Turing", "Turing Award", "Q1088636", "Turing completeness"])
+        self.assertEqual(hits[0].url, "https://www.wikidata.org/wiki/Q7251")
+        self.assertEqual(hits[0].snippet, "English computer scientist (1912–1954)")
         with self.assertRaises(SourceError):
-            parse_wikipedia({"error": {"info": "bad"}}, "en")
+            parse_wikidata({"error": {"info": "bad"}})
+
+    def test_stackexchange(self) -> None:
+        hits = parse_stackexchange(load_json("stackexchange.json"), "stackoverflow")
+        self.assertEqual(len(hits), 3)
+        self.assertEqual(hits[1].title, "python requests timeout doesn't timeout")
+        self.assertTrue(hits[0].url.startswith("https://stackoverflow.com/questions/23267409/"))
+        self.assertTrue(hits[0].snippet.startswith("[126 votes, 6 answers, answered] I would like"))
+        self.assertEqual(hits[0].year, 2014)
+        self.assertEqual(hits[0].venue, "stackoverflow")
+        with self.assertRaisesRegex(SourceError, "error 400: bad site"):
+            parse_stackexchange({"error_id": 400, "error_message": "bad site"}, "x")
+
+    def test_github(self) -> None:
+        hits = parse_github(load_json("github.json"))
+        self.assertEqual([h.title for h in hits], ["psf/requests", "urllib3/urllib3", "pallets/werkzeug"])
+        self.assertEqual(hits[0].url, "https://github.com/psf/requests")
+        self.assertEqual(hits[0].snippet, "[54746 stars, Python] A simple, yet elegant, HTTP library.")
+        self.assertEqual(hits[0].year, 2011)
+        self.assertTrue(hits[2].snippet.startswith("[") and hits[2].snippet.endswith("]"))
+
+    def test_hackernews_links_the_shared_page_or_the_discussion(self) -> None:
+        hits = parse_hackernews(load_json("hackernews.json"))
+        self.assertEqual(len(hits), 4)
+        self.assertEqual(hits[0].url, "https://phiresky.github.io/blog/2021/hosting-sqlite-databases-on-github-pages/")
+        self.assertEqual(hits[0].snippet,
+                         "[1812 points, 244 comments] Discussion: https://news.ycombinator.com/item?id=27016630")
+        self.assertEqual(hits[0].year, 2021)
+        self.assertEqual(hits[3].url, "https://news.ycombinator.com/item?id=1")
+
+    def test_mdn(self) -> None:
+        hits = parse_mdn(load_json("mdn.json"))
+        self.assertEqual(hits[0].title, "Fetch API")
+        self.assertEqual(hits[0].url, "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API")
+        self.assertTrue(hits[0].snippet.startswith("The Fetch API provides"))
+        element = parse_mdn({"documents": [{"title": "<use>", "mdn_url": "/x", "summary": "The <use> element"}]})
+        self.assertEqual((element[0].title, element[0].snippet), ("<use>", "The <use> element"))
+        with self.assertRaisesRegex(SourceError, "API may have changed"):
+            parse_mdn({"items": []})
+
+    def test_ietf_rfc(self) -> None:
+        hits = parse_ietf_rfc(load_json("ietf_rfc.json"))
+        self.assertEqual(len(hits), 3)
+        self.assertTrue(hits[0].title.startswith("RFC 2712: Addition of Kerberos"))
+        self.assertEqual(hits[0].url, "https://www.rfc-editor.org/rfc/rfc2712")
+        self.assertEqual(hits[0].doi, "10.17487/rfc2712")
+        self.assertTrue(hits[0].snippet)
+        self.assertEqual(build_rfc_phrase('  "HTTP"  semantics? '), "HTTP semantics")
+        with self.assertRaises(SourceError):
+            build_rfc_phrase("()")
+
+    def test_rfc_phrase_matches_whole_words_lowest_number_first(self) -> None:
+        pattern = phrase_pattern("QUIC")
+        data = {"objects": [{"rfc_number": 9000, "title": "QUIC: A UDP-Based Transport"},
+                            {"rfc_number": 4782, "title": "Quick-Start for TCP"},
+                            {"rfc_number": 8999, "title": "Version-Independent Properties of QUIC"}]}
+        self.assertEqual([d["rfc_number"] for d in select_rfcs(data, "title", pattern)], [8999, 9000])
+        self.assertTrue(phrase_pattern("TLS 1.3").search("Using TLS\n1.3 with HTTP/2"))
+        self.assertFalse(phrase_pattern("TLS 1.3").search("TLS 1.30"))
+
+    def test_nvd(self) -> None:
+        hits = parse_nvd(load_json("nvd.json"))
+        self.assertEqual([h.title.split(":")[0] for h in hits], ["CVE-2014-0160", "CVE-2021-4104", "CVE-2021-45046"])
+        heartbleed = hits[0]
+        self.assertEqual(heartbleed.title, "CVE-2014-0160: OpenSSL Information Disclosure Vulnerability")
+        self.assertEqual(heartbleed.url, "https://nvd.nist.gov/vuln/detail/CVE-2014-0160")
+        self.assertTrue(heartbleed.snippet.startswith("[HIGH 7.5] The (1) TLS"))
+        self.assertEqual(heartbleed.year, 2014)
+        self.assertTrue(hits[1].title.startswith("CVE-2021-4104: JMSAppender in Log4j"))
+        self.assertFalse(hits[1].snippet.startswith("["))
 
     def test_arxiv(self) -> None:
         hits = parse_arxiv(load_bytes("arxiv.xml"))
@@ -139,6 +241,13 @@ class ParserTest(unittest.TestCase):
 
 
 class RegistryTest(unittest.TestCase):
+    def test_one_group_per_kind_in_registry_order(self) -> None:
+        self.assertEqual(list(GROUPS), ["web", "reference", "academic", "technical", "standards", "ai", "all"])
+        self.assertEqual(GROUPS["reference"], ["wikipedia", "wikidata", "wiktionary"])
+        self.assertEqual(GROUPS["technical"], ["stackexchange", "github", "hackernews", "mdn"])
+        self.assertEqual(GROUPS["standards"], ["ietf_rfc", "nvd"])
+        self.assertEqual(GROUPS["all"], list(SOURCES))
+
     def test_groups_expand_and_skip_unavailable_members(self) -> None:
         names = [s.name for s in resolve_sources(["academic", "arxiv", "wikipedia"])]
         self.assertEqual(names, [*GROUPS["academic"], "wikipedia"])
@@ -180,12 +289,13 @@ class RegistryTest(unittest.TestCase):
 
     def test_benchmarked_default_weights(self) -> None:
         weights = {i.name: i.default_weight for i in list_sources(offline_config())}
-        self.assertEqual(
-            {name: weights[name] for name in ("semantic_scholar", "openalex", "arxiv", "crossref",
-                                              "europe_pmc", "wikipedia", "duckduckgo")},
-            {"semantic_scholar": 1.5, "openalex": 1.5, "arxiv": 1.0, "crossref": 1.0,
-             "europe_pmc": 0.75, "wikipedia": 0.5, "duckduckgo": 1.0},
-        )
+        benchmarked = {
+            "semantic_scholar": 1.5, "openalex": 1.5, "arxiv": 1.0, "crossref": 1.0,
+            "europe_pmc": 0.75, "wikipedia": 0.5, "duckduckgo": 1.0,
+            "wikidata": 0.5, "wiktionary": 0.5, "stackexchange": 1.0, "github": 0.75,
+            "hackernews": 1.5, "mdn": 1.0, "ietf_rfc": 1.25, "nvd": 0.75,
+        }
+        self.assertEqual({name: weights[name] for name in benchmarked}, benchmarked)
 
     def test_usable_sources(self) -> None:
         with patch.object(SOURCES["crossref"], "unavailable_reason", return_value="disabled"):
@@ -248,6 +358,115 @@ class EuropePmcSourceTest(unittest.TestCase):
             SOURCES["europe_pmc"].search("crispr", 5, offline_config())
         self.assertEqual(fake.call_count, 1)
         self.assertEqual(fake.call_args.args[1]["query"], '(TITLE_ABS:"crispr" OR AUTH:"crispr")')
+
+
+class StackExchangeSourceTest(unittest.TestCase):
+    def test_request_names_the_site_and_key_and_honours_backoff(self) -> None:
+        config = offline_config(stackexchange_site="superuser", stackexchange_api_key="k")
+        response = {"items": [], "backoff": 3}
+        with patch.object(SOURCES["stackexchange"], "_get_json", return_value=response) as fake, \
+                patch("webminisearch.sources.stackexchange.time.sleep") as sleep:
+            SOURCES["stackexchange"].search("git undo", 4, config)
+        params = fake.call_args.args[1]
+        self.assertEqual((params["site"], params["key"], params["pagesize"], params["filter"]),
+                         ("superuser", "k", 4, "withbody"))
+        sleep.assert_called_once_with(3)
+
+    def test_no_key_and_no_backoff(self) -> None:
+        with patch.object(SOURCES["stackexchange"], "_get_json", return_value={"items": []}) as fake, \
+                patch("webminisearch.sources.stackexchange.time.sleep") as sleep:
+            SOURCES["stackexchange"].search("q", 2, offline_config())
+        self.assertIsNone(fake.call_args.args[1]["key"])
+        sleep.assert_not_called()
+
+
+class GitHubSourceTest(unittest.TestCase):
+    def test_token_goes_in_the_authorization_header(self) -> None:
+        with patch.object(SOURCES["github"], "_get_json", return_value={"items": []}) as fake:
+            SOURCES["github"].search("q", 3, offline_config(github_token="t"))
+            self.assertEqual(fake.call_args.kwargs["headers"]["Authorization"], "Bearer t")
+            SOURCES["github"].search("q", 3, offline_config())
+            self.assertNotIn("Authorization", fake.call_args.kwargs["headers"])
+        self.assertEqual(fake.call_args.args[1], {"q": "q", "per_page": 3})
+
+
+def _rfc_response(*numbers: int) -> dict:
+    return {"objects": [{"rfc_number": n, "title": f"HTTP semantics {n}", "abstract": f"About HTTP semantics {n}"}
+                        for n in numbers]}
+
+
+class IetfRfcSourceTest(unittest.TestCase):
+    def test_title_matches_lead_then_abstract_matches_fill_the_list(self) -> None:
+        with patch.object(SOURCES["ietf_rfc"], "_get_json",
+                          side_effect=[_rfc_response(9110), _rfc_response(9460, 9110, 9114)]) as fake:
+            hits = SOURCES["ietf_rfc"].search("HTTP semantics", 3, offline_config())
+        self.assertEqual([h.doi for h in hits], ["10.17487/rfc9110", "10.17487/rfc9114", "10.17487/rfc9460"])
+        first, second = (c.args[1] for c in fake.call_args_list)
+        self.assertEqual((first["title__icontains"], first["order_by"], first["limit"], first["type"]),
+                         ("HTTP semantics", "id", 100, "rfc"))
+        self.assertEqual(second["abstract__icontains"], "HTTP semantics")
+
+    def test_full_title_page_skips_the_abstract(self) -> None:
+        with patch.object(SOURCES["ietf_rfc"], "_get_json", return_value=_rfc_response(1, 2)) as fake:
+            SOURCES["ietf_rfc"].search("http semantics", 2, offline_config())
+        self.assertEqual(fake.call_count, 1)
+
+
+def _nvd_response(total: int, *ids: str) -> dict:
+    return {"totalResults": total, "vulnerabilities": [{"cve": {"id": i}} for i in ids]}
+
+
+class NvdSourceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        sleeper = patch("webminisearch.sources.nvd.time.sleep")
+        self.sleep = sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    def test_cve_ids_are_fetched_directly(self) -> None:
+        with patch.object(SOURCES["nvd"], "_get_json",
+                          side_effect=[_nvd_response(1, "CVE-2021-44228"), _nvd_response(1, "CVE-2024-3094")]) as fake:
+            hits = SOURCES["nvd"].search("cve-2021-44228 and CVE-2024-3094, CVE-2021-44228", 5,
+                                         offline_config(nvd_api_key="k"))
+        self.assertEqual([c.args[1] for c in fake.call_args_list],
+                         [{"cveId": "CVE-2021-44228"}, {"cveId": "CVE-2024-3094"}])
+        self.assertEqual(fake.call_args.kwargs["headers"], {"apiKey": "k"})
+        self.assertEqual(len(hits), 2)
+        self.sleep.assert_called_once_with(6.0)
+
+    def test_many_matches_fetch_the_newest_page_newest_first(self) -> None:
+        responses = [_nvd_response(705, "CVE-1999-0428", "CVE-2000-0535"),
+                     _nvd_response(705, "CVE-2026-1", "CVE-2026-2")]
+        with patch.object(SOURCES["nvd"], "_get_json", side_effect=responses) as fake:
+            hits = SOURCES["nvd"].search("openssl", 2, offline_config())
+        first, second = (c.args[1] for c in fake.call_args_list)
+        self.assertEqual(first, {"keywordSearch": "openssl", "resultsPerPage": 2})
+        self.assertEqual(second["startIndex"], 703)
+        self.assertIsNone(fake.call_args.kwargs["headers"])
+        self.assertEqual([h.url.rsplit("/", 1)[1] for h in hits], ["CVE-2026-2", "CVE-2026-1"])
+        self.sleep.assert_called_once_with(6.0)
+
+    def test_one_page_of_matches_makes_one_request(self) -> None:
+        with patch.object(SOURCES["nvd"], "_get_json",
+                          return_value=_nvd_response(2, "CVE-2021-1", "CVE-2022-1")) as fake:
+            hits = SOURCES["nvd"].search("log4j jndi", 5, offline_config())
+        self.assertEqual(fake.call_count, 1)
+        self.assertEqual(hits[0].url.rsplit("/", 1)[1], "CVE-2022-1")
+        self.sleep.assert_not_called()
+
+
+class MediaWikiSourceTest(unittest.TestCase):
+    def test_each_site_follows_the_wikimedia_language(self) -> None:
+        config = offline_config(wikipedia_language="it")
+        cases = {"wikipedia": "https://it.wikipedia.org/w/api.php", "wiktionary": "https://it.wiktionary.org/w/api.php"}
+        for name, url in cases.items():
+            with self.subTest(source=name), \
+                    patch.object(SOURCES[name], "_get_json", return_value={"query": {"search": []}}) as fake:
+                SOURCES[name].search("q", 3, config)
+                self.assertEqual(fake.call_args.args[0], url)
+                self.assertEqual(fake.call_args.args[1]["srlimit"], 3)
+        with patch.object(SOURCES["wikidata"], "_get_json", return_value={}) as fake:
+            self.assertEqual(SOURCES["wikidata"].search("q", 3, config), [])
+        self.assertEqual(fake.call_args.args[1]["wbetlanguage"], "it")
 
 
 class MinimumRetriesTest(unittest.TestCase):

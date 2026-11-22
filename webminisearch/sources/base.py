@@ -27,12 +27,35 @@ class SourceError(RuntimeError):
     """A source could not produce a result list for a query."""
 
 
+def _single_line(text: str, max_chars: int | None) -> str:
+    text = _SPACE_RE.sub(" ", text).strip()
+    if max_chars is not None and len(text) > max_chars:
+        text = text[: max_chars - 1].rstrip() + "…"
+    return text
+
+
+def plain_text(value: str | None, max_chars: int | None = None) -> str:
+    """Unescape entities and collapse whitespace in text that is not markup.
+
+    Angle brackets are kept, so a title such as ``<use>`` survives.
+
+    Args:
+        value: Plain text, possibly with HTML entities.
+        max_chars: Clip to this many characters, ending with an ellipsis.
+
+    Returns:
+        Single-line text.
+    """
+    return _single_line(html.unescape(value or ""), max_chars)
+
+
 def clean_text(value: str | None, max_chars: int | None = None) -> str:
     """Strip markup, unescape entities and collapse whitespace.
 
     Entities are decoded before tags are removed, because some APIs return
     escaped markup (``&lt;b&gt;``). Inline tags vanish without a trace, so a
     highlighted word stays attached to its neighbours; block tags become a space.
+    Use :func:`plain_text` for text that is not markup.
 
     Args:
         value: Text that may contain HTML or JATS tags.
@@ -41,13 +64,24 @@ def clean_text(value: str | None, max_chars: int | None = None) -> str:
     Returns:
         Plain single-line text.
     """
-    if not value:
-        return ""
-    text = _TAG_RE.sub(" ", _INLINE_TAG_RE.sub("", html.unescape(value)))
-    text = _SPACE_RE.sub(" ", text).strip()
-    if max_chars is not None and len(text) > max_chars:
-        text = text[: max_chars - 1].rstrip() + "…"
-    return text
+    return _single_line(_TAG_RE.sub(" ", _INLINE_TAG_RE.sub("", html.unescape(value or ""))), max_chars)
+
+
+def fact_snippet(facts: list[str], text: str | None) -> str:
+    """Build a snippet that opens with short facts in brackets, then the text.
+
+    Args:
+        facts: Facts such as ``12 votes``; empty strings are skipped.
+        text: The rest of the snippet, as plain text; strip markup first
+            with :func:`clean_text`.
+
+    Returns:
+        ``[fact, fact] text``, clipped to :data:`SNIPPET_MAX_CHARS`; without
+        facts, just the text.
+    """
+    header = ", ".join(f for f in facts if f)
+    body = plain_text(text)
+    return _single_line(f"[{header}] {body}" if header else body, SNIPPET_MAX_CHARS)
 
 
 def query_words(query: str) -> list[str]:
@@ -139,7 +173,8 @@ class Source(ABC):
 
     Attributes:
         name: Name used to select the source.
-        kind: ``web``, ``encyclopedia``, ``academic`` or ``ai``.
+        kind: ``web``, ``reference``, ``academic``, ``technical``, ``standards``
+            or ``ai``; each kind is also a source group.
         description: One-line description.
         upstream: Where the results actually come from.
         key_field: :class:`SearchConfig` field holding the source's API key.

@@ -16,6 +16,7 @@ from webminisearch.logger import log_warning
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _LANGUAGE_RE = re.compile(r"^[a-z][a-z\-]{1,15}$")
+_SITE_RE = re.compile(r"^[a-z][a-z0-9.\-]{1,63}$")
 _PLACEHOLDER_RE = re.compile(r"^your-.*-here$")
 
 SAFESEARCH_LEVELS: tuple[str, ...] = ("on", "moderate", "off")
@@ -24,6 +25,9 @@ SECRET_ENV_VARS: dict[str, str] = {
     "semantic_scholar_api_key": "SEMANTIC_SCHOLAR_API_KEY",
     "openalex_api_key": "OPENALEX_API_KEY",
     "google_api_key": "GOOGLE_API_KEY",
+    "stackexchange_api_key": "STACKEXCHANGE_API_KEY",
+    "github_token": "GITHUB_TOKEN",
+    "nvd_api_key": "NVD_API_KEY",
 }
 """Credential fields of :class:`SearchConfig` and the environment variable that overrides each."""
 
@@ -102,13 +106,19 @@ class SearchConfig:
         max_workers: Parallel (query, source) requests.
         region: DuckDuckGo region code, such as ``us-en`` or ``it-it``.
         safesearch: DuckDuckGo safe search: ``on``, ``moderate`` or ``off``.
-        wikipedia_language: Wikipedia language edition, such as ``en`` or ``it``.
+        wikipedia_language: Language of the Wikimedia sources, such as ``en`` or
+            ``it``: the Wikipedia and Wiktionary edition, and the Wikidata label language.
+        stackexchange_site: Stack Exchange site searched by ``stackexchange``,
+            such as ``stackoverflow`` or ``superuser``.
         google_ai_model: Gemini model used by the ``google_ai`` source.
         google_ai_timeout: Seconds allowed for one Gemini call, searches included.
         semantic_scholar_api_key: Semantic Scholar key (from secrets only).
         openalex_api_key: OpenAlex key (from secrets only).
         google_api_key: Google AI key (from secrets only). Shown for its state;
             the AI client resolves the key it sends on its own.
+        stackexchange_api_key: Stack Exchange app key (from secrets only).
+        github_token: GitHub token (from secrets only).
+        nvd_api_key: NVD API key (from secrets only).
     """
 
     default_sources: list[str] = field(
@@ -123,11 +133,15 @@ class SearchConfig:
     region: str = "us-en"
     safesearch: str = "moderate"
     wikipedia_language: str = "en"
+    stackexchange_site: str = "stackoverflow"
     google_ai_model: str = "gemini-3.5-flash"
     google_ai_timeout: int = 60
     semantic_scholar_api_key: str | None = None
     openalex_api_key: str | None = None
     google_api_key: str | None = None
+    stackexchange_api_key: str | None = None
+    github_token: str | None = None
+    nvd_api_key: str | None = None
 
     @classmethod
     def load(
@@ -202,6 +216,9 @@ class SearchConfig:
             raise ValueError(f"safesearch must be one of {', '.join(SAFESEARCH_LEVELS)}, got {self.safesearch!r}")
         if not _LANGUAGE_RE.match(self.wikipedia_language):
             raise ValueError(f"wikipedia_language must be a language code such as 'en', got {self.wikipedia_language!r}")
+        if not _SITE_RE.match(self.stackexchange_site):
+            raise ValueError(f"stackexchange_site must be a site name such as 'stackoverflow', "
+                             f"got {self.stackexchange_site!r}")
         negative = sorted(name for name, weight in self.source_weights.items() if weight < 0)
         if negative:
             raise ValueError(f"source_weights must not be negative: {', '.join(negative)}")

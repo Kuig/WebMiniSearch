@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import io
 import threading
 import time
@@ -20,9 +21,10 @@ def _http_error(code: int, body: bytes = b"", retry_after: str | None = None) ->
     return urllib.error.HTTPError("https://x.org", code, "", headers, io.BytesIO(body))
 
 
-def _response(body: bytes) -> MagicMock:
+def _response(body: bytes, encoding: str | None = None) -> MagicMock:
     response = MagicMock()
     response.__enter__.return_value.read.return_value = body
+    response.__enter__.return_value.headers = {"Content-Encoding": encoding} if encoding else {}
     return response
 
 
@@ -57,6 +59,21 @@ class GetTest(unittest.TestCase):
             with self.assertRaisesRegex(HttpError, "Network error: down"):
                 get("https://x.org", max_retries=1)
         self.assertEqual(urlopen.call_count, 2)
+
+    def test_gzip_bodies_are_decompressed(self) -> None:
+        packed = gzip.compress(b'{"ok": 1}')
+        with patch("urllib.request.urlopen", return_value=_response(packed, "gzip")):
+            self.assertEqual(get_json("https://x.org"), {"ok": 1})
+        with patch("urllib.request.urlopen", return_value=_response(b"not gzip", "gzip")):
+            with self.assertRaisesRegex(HttpError, "Corrupt gzip"):
+                get("https://x.org")
+
+    def test_gzip_error_bodies_are_decompressed_for_the_message(self) -> None:
+        error = _http_error(400, gzip.compress(b'{"error_id": 400}'))
+        error.headers["Content-Encoding"] = "gzip"
+        with patch("urllib.request.urlopen", side_effect=[error]):
+            with self.assertRaisesRegex(HttpError, 'HTTP 400: {"error_id": 400}'):
+                get("https://x.org")
 
     def test_invalid_json(self) -> None:
         with patch("urllib.request.urlopen", return_value=_response(b"<html>")):
