@@ -180,6 +180,17 @@ class McpTest(unittest.TestCase):
 
 class GuiTest(_OfflineConfig):
     APP = str(ROOT / "webminisearch" / "gui" / "app.py")
+    MODELS = ["gemini-a", "gemini-x"]
+
+    def setUp(self) -> None:
+        super().setUp()
+        import streamlit as st
+
+        st.cache_data.clear()
+        self.addCleanup(st.cache_data.clear)
+        lister = patch("webminisearch.ai_client.list_google_models", return_value=self.MODELS)
+        self.list_models = lister.start()
+        self.addCleanup(lister.stop)
 
     def _app(self):  # noqa: ANN202
         from streamlit.testing.v1 import AppTest
@@ -274,7 +285,7 @@ class GuiTest(_OfflineConfig):
         with patch("webminisearch.config.config_path", return_value=target):
             at = self._app().run()
             self.assertEqual(at.number_input(key="weight_google_ai").value, 2.0)
-            at.text_input(key="google_ai_model").set_value("gemini-x")
+            at.selectbox(key="google_ai_model").set_value("gemini-x")
             at.number_input(key="google_ai_timeout").set_value(90)
             at.button(key="save_settings").click().run()
             saved = json.loads(target.read_text(encoding="utf-8"))
@@ -283,6 +294,38 @@ class GuiTest(_OfflineConfig):
             at.number_input(key="weight_google_ai").set_value(1.0)
             at.button(key="save_settings").click().run()
         self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["source_weights"], {"google_ai": 1.0})
+
+    def test_model_dropdown_lists_models_and_keeps_the_current_one(self) -> None:
+        at = self._app().run()
+        self.assertFalse(at.exception)
+        model = at.selectbox(key="google_ai_model")
+        self.assertEqual(model.options, [SearchConfig().google_ai_model, *self.MODELS])
+        self.assertEqual(model.value, SearchConfig().google_ai_model)
+        self.assertFalse([c for c in at.caption if "Model list unavailable" in c.value])
+        at.run()
+        self.list_models.assert_called_once()  # cached across reruns
+        at.button(key="refresh_models").click().run()
+        self.assertEqual(self.list_models.call_count, 2)
+
+    def test_model_list_failure_keeps_free_input(self) -> None:
+        self.list_models.side_effect = ValueError("no API key")
+        at = self._app().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.selectbox(key="google_ai_model").options, [SearchConfig().google_ai_model])
+        self.assertIn("Model list unavailable: ValueError: no API key", [c.value for c in at.caption])
+
+    def test_group_buttons_replace_the_selected_sources(self) -> None:
+        from webminisearch.sources import GROUPS, SOURCES
+
+        at = self._app().run()
+        at.multiselect(key="sources").set_value(["wikipedia"])
+        at.button(key="group_academic").click().run()
+        self.assertFalse(at.exception)
+        academic = [n for n in GROUPS["academic"] if SOURCES[n].unavailable_reason() is None]
+        self.assertEqual(at.multiselect(key="sources").value, academic)
+        at.button(key="group_web").click().run()
+        self.assertEqual(at.multiselect(key="sources").value,
+                         [n for n in GROUPS["web"] if SOURCES[n].unavailable_reason() is None])
 
     def test_empty_query_is_rejected_without_searching(self) -> None:
         with patch("webminisearch.engine.search") as fake:

@@ -218,7 +218,7 @@ Render a report as Markdown or JSON.
 webminisearch gui
 ```
 
-The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown.
+The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. The buttons under the sources (`web`, `academic`, `ai`, `all`) replace the selection with that group. The Gemini model is picked from the models your Google key can use, listed once an hour (**Refresh models** reloads the list; listing is not billed); another id can still be typed in. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown.
 
 ### Windows Integration
 

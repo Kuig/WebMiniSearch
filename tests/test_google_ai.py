@@ -156,6 +156,28 @@ class GoogleAiSourceTest(unittest.TestCase):
         self.assertIn("chips", json.loads(report.to_json())["answers"][0]["search_suggestions"])
 
 
+class ListGoogleModelsTest(unittest.TestCase):
+    def test_keeps_text_models_and_unknowns(self) -> None:
+        from unified_ai_client import ModelInfo
+
+        listed = [
+            ModelInfo("gemini-b", "google", file_types=frozenset({"image"}), embeddings=False),
+            ModelInfo("text-embedding", "google", embeddings=True),
+            ModelInfo("imagen", "google", embeddings=False),
+            ModelInfo("unknown", "google"),
+            ModelInfo("gemini-a", "google", file_types=frozenset(), embeddings=False),
+            ModelInfo("gemini-a", "google", file_types=frozenset(), embeddings=False),
+        ]
+        with patch("unified_ai_client.list_models", return_value=listed) as fake:
+            self.assertEqual(ai_client.list_google_models(), ["gemini-a", "gemini-b", "unknown"])
+        fake.assert_called_once_with("google")
+
+    def test_errors_are_raised(self) -> None:
+        with patch("unified_ai_client.list_models", side_effect=ValueError("no key")):
+            with self.assertRaisesRegex(ValueError, "no key"):
+                ai_client.list_google_models()
+
+
 class GroupsTest(unittest.TestCase):
     def test_ai_group_and_defaults(self) -> None:
         self.assertEqual(GROUPS["ai"], ["google_ai"])

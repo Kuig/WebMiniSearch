@@ -46,6 +46,29 @@ def prepare_ai_process() -> None:
     _prepared = True
 
 
+def list_google_models() -> list[str]:
+    """List the Gemini models the Google key can use to generate text.
+
+    Embedding-only models and models without ``generateContent`` are left out;
+    a model whose capabilities the listing does not report is kept, since
+    unknown is not unsupported. Listing models is not a billed call.
+
+    Returns:
+        Model ids, sorted and unique, in the form ``call_ai()`` accepts.
+
+    Raises:
+        ValueError: If no Google API key is set.
+        Exception: Whatever the provider raises; errors are not swallowed,
+            since an empty list would look like an account without models.
+    """
+    from unified_ai_client import list_models
+
+    return sorted({
+        model.id for model in list_models("google")
+        if model.file_types is not None or model.embeddings is None
+    })
+
+
 def apply_to_client(config: SearchConfig) -> None:
     """Register the Google provider settings with the AI client, at most once per distinct value.
 

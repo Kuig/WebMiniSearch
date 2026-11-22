@@ -6,12 +6,12 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from webminisearch import engine, logger
+from webminisearch import ai_client, engine, logger
 from webminisearch.ai_client import prepare_ai_process
 from webminisearch.config import SAFESEARCH_LEVELS, SearchConfig, config_path
 from webminisearch.models import SearchReport, SourceInfo
 from webminisearch.render import format_ranks, render_markdown
-from webminisearch.sources import SOURCES, list_sources, resolve_sources
+from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources
 
 logger.set_backend("streamlit")
 prepare_ai_process()
@@ -49,6 +49,29 @@ def _sidebar_config(base: SearchConfig, available: list[str]) -> SearchConfig:
         },
         **{name: st.session_state[name] for name in _SETTING_FIELDS},
     )
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _google_models() -> tuple[list[str], str | None]:
+    """List the Gemini models once per hour; a failure is cached too, as its message.
+
+    Returns:
+        The model ids and ``None``, or an empty list and the error message.
+    """
+    try:
+        return ai_client.list_google_models(), None
+    except Exception as exc:
+        return [], f"{type(exc).__name__}: {exc}"
+
+
+def _model_options(listed: list[str], current: str) -> list[str]:
+    """Return the listed models, with the current one added so a saved choice is never lost."""
+    return listed if current in listed else [current, *listed]
+
+
+def _select_group(group: str, available: list[str]) -> None:
+    """Replace the selected sources with the available members of a group."""
+    st.session_state.sources = [name for name in GROUPS[group] if name in available]
 
 
 def _source_label(info: SourceInfo) -> str:
@@ -119,6 +142,14 @@ with st.sidebar:
         "Sources", options=available, format_func=lambda n: _source_label(info_by_name[n]), key="sources",
         help="Each source is queried with every query.",
     )
+    with st.container(horizontal=True):
+        for group, members in GROUPS.items():
+            usable_members = [m for m in members if m in available]
+            st.button(
+                group, key=f"group_{group}", on_click=_select_group, args=(group, available),
+                disabled=not usable_members,
+                help=f"Select {', '.join(usable_members) or 'no available source'}",
+            )
     st.number_input("Results per source and query", min_value=1, max_value=100, key="max_results")
     st.number_input(
         "Fusion constant k", min_value=0, max_value=1000, key="rrf_k",
@@ -137,8 +168,18 @@ with st.sidebar:
         st.segmented_control("Safe search", options=list(SAFESEARCH_LEVELS), required=True, key="safesearch")
         st.text_input("Wikipedia language", key="wikipedia_language", help="Language edition, such as en or it.")
     with st.expander("Google AI"):
-        st.text_input("Gemini model", key="google_ai_model",
-                      help="Model used by the google_ai source; every query is a billed call.")
+        listed_models, models_error = _google_models()
+        st.selectbox(
+            "Gemini model", options=_model_options(listed_models, st.session_state.google_ai_model),
+            key="google_ai_model", accept_new_options=True,
+            help="Model used by the google_ai source; every query is a billed call. "
+                 "Pick a listed model or type another id.",
+        )
+        if models_error:
+            st.caption(f"Model list unavailable: {models_error}")
+        if st.button("Refresh models", icon=":material/refresh:", key="refresh_models", type="tertiary"):
+            _google_models.clear()
+            st.rerun()
         st.number_input("Gemini timeout (seconds)", min_value=1, max_value=600, key="google_ai_timeout")
     if st.button("Save settings", icon=":material/save:", key="save_settings", width="stretch"):
         try:
