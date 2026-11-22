@@ -100,8 +100,8 @@ class SearchConfig:
         timeout: Network timeout in seconds for each request.
         max_retries: Retries on rate limits, server errors and dropped connections.
         max_workers: Parallel (query, source) requests.
-        region: Region code for the web engines, such as ``us-en`` or ``it-it``.
-        safesearch: Web engine safe search: ``on``, ``moderate`` or ``off``.
+        region: DuckDuckGo region code, such as ``us-en`` or ``it-it``.
+        safesearch: DuckDuckGo safe search: ``on``, ``moderate`` or ``off``.
         wikipedia_language: Wikipedia language edition, such as ``en`` or ``it``.
         google_ai_model: Gemini model used by the ``google_ai`` source.
         google_ai_timeout: Seconds allowed for one Gemini call, searches included.
@@ -112,7 +112,7 @@ class SearchConfig:
     """
 
     default_sources: list[str] = field(
-        default_factory=lambda: ["duckduckgo", "brave", "mojeek", "startpage", "wikipedia"]
+        default_factory=lambda: ["duckduckgo", "wikipedia", "semantic_scholar", "openalex"]
     )
     max_results: int = 10
     rrf_k: int = 60

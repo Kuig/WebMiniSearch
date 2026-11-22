@@ -14,6 +14,13 @@ SNIPPET_MAX_CHARS = 500
 _INLINE_TAG_RE = re.compile(r"</?(?:span|b|i|em|strong|sup|sub|a|mark|u)(?:\s[^>]*)?>", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
+_TERM_RE = re.compile(r"[\w\-.]+", re.UNICODE)
+
+STOP_WORDS = frozenset(
+    "a an and are as at be but by for if in into is it no not of on or such "
+    "that the their then there these they this to was will with".split()
+)
+"""Lucene's English stop words, which Lucene-based APIs such as arXiv do not index."""
 
 
 class SourceError(RuntimeError):
@@ -41,6 +48,32 @@ def clean_text(value: str | None, max_chars: int | None = None) -> str:
     if max_chars is not None and len(text) > max_chars:
         text = text[: max_chars - 1].rstrip() + "…"
     return text
+
+
+def query_words(query: str) -> list[str]:
+    """Split free text into words, dropping punctuation and query syntax.
+
+    Args:
+        query: Free-text query.
+
+    Returns:
+        Words made of letters, digits, hyphens and dots, in query order.
+    """
+    return _TERM_RE.findall(query)
+
+
+def query_terms(query: str) -> list[str]:
+    """Return the words of a query worth matching one by one.
+
+    Args:
+        query: Free-text query.
+
+    Returns:
+        The words without :data:`STOP_WORDS`, or every word when the query
+        has nothing else (``to be or not``).
+    """
+    words = query_words(query)
+    return [w for w in words if w.lower() not in STOP_WORDS] or words
 
 
 def parse_year(value: Any) -> int | None:

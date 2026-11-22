@@ -1,5 +1,5 @@
 {
-    "default_sources": ["duckduckgo", "brave", "mojeek", "startpage", "wikipedia"],
+    "default_sources": ["duckduckgo", "wikipedia", "semantic_scholar", "openalex"],
     "max_results": 10,
     "rrf_k": 60,
     "source_weights": {},

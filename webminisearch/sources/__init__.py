@@ -11,14 +11,12 @@ from webminisearch.sources.europe_pmc import EuropePmcSource
 from webminisearch.sources.google_ai import GoogleAiSource
 from webminisearch.sources.openalex import OpenAlexSource
 from webminisearch.sources.semantic_scholar import SemanticScholarSource
-from webminisearch.sources.web import WEB_ENGINES, WebEngineSource
 from webminisearch.sources.wikipedia import WikipediaSource
 
 SOURCES: dict[str, Source] = {
     source.name: source
     for source in [
         DuckDuckGoSource(),
-        *(WebEngineSource(engine) for engine in WEB_ENGINES),
         WikipediaSource(),
         ArxivSource(),
         SemanticScholarSource(),

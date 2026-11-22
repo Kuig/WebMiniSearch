@@ -15,23 +15,21 @@ The same document found by several sources is merged into one result, matched by
 | Source | Kind | Access | Notes |
 |---|---|---|---|
 | `duckduckgo` | web | scraped HTML page | Serves Bing results; one page, about 10 results per query |
-| `brave` | web | scraped | Own index |
-| `mojeek` | web | scraped | Own index |
-| `startpage` | web | scraped | Serves Google results |
-| `bing`, `google`, `yandex` | web | scraped | Listed, but disabled in the current `ddgs` release (Bing, tried directly, returns empty or off-topic pages) |
 | `wikipedia` | encyclopedia | MediaWiki API | Language set by `wikipedia_language` |
 | `arxiv` | academic | arXiv API | 3 s between requests |
 | `semantic_scholar` | academic | Academic Graph API | API key recommended: anonymous requests are often refused. 1 request per second, retried with backoff |
 | `openalex` | academic | OpenAlex API | Small anonymous allowance; a free key raises it |
 | `crossref` | academic | Crossref REST API | One request per second |
-| `europe_pmc` | academic | Europe PMC REST API | Life sciences |
+| `europe_pmc` | academic | Europe PMC REST API | Life sciences; matches title, abstract and authors, exact title phrase first |
 | `google_ai` | ai | Gemini with Google Search grounding | Google API key required; **every query is a billed model call**. Weighs 2 by default; keeps every cited page; also writes an answer |
 
 Groups can be used wherever a source name is accepted: `web`, `academic`, `ai` and `all`. Unavailable members of a group are skipped. `all` includes `google_ai`, so it is billed too; no default source is.
 
 `google_ai` asks Gemini to search the web for each query. The pages its answer cites become its ranked list, in order of first citation; Google reports them as redirect links, which are resolved (one HEAD request each, the pages themselves are not fetched) so that they merge with the other sources. Pages known only from Google AI are titled with their domain. Gemini's answer is added to the report under **AI answers**, with the searches it ran; the GUI shows it next to Google's search suggestions, which Google's terms require to be displayed with a grounded answer, and the JSON report carries their HTML.
 
-DuckDuckGo is read from its HTML results page with a plain GET; the other web engines are scraped through the [`ddgs`](https://pypi.org/project/ddgs/) engine adapters. They need no API key but can refuse automated traffic: an engine may answer with a captcha or a rate limit, depending on your network and on how often you search. Such a request is reported as a failure, and the other lists are still ranked.
+DuckDuckGo is read from its HTML results page with a plain GET. It needs no API key but can refuse automated traffic: it may answer with a captcha after a few searches in a row, depending on your network. Such a request is reported as a failure, and the other lists are still ranked. Brave, Mojeek and Startpage, scraped through `ddgs`, were removed on 2026-11-22: they refused every request in the tests.
+
+Europe PMC lists its matches newest first and searches full texts. Each query therefore makes two requests: the exact title phrase first, then every word in the title, abstract or author names (stop words dropped). The phrase hits lead the list, so a known paper comes first instead of sinking below this year's articles.
 
 ## Installation
 
@@ -53,7 +51,7 @@ This makes the `webminisearch` command available inside the virtual environment.
 
 ```json
 {
-    "default_sources": ["duckduckgo", "brave", "mojeek", "startpage", "wikipedia"],
+    "default_sources": ["duckduckgo", "wikipedia", "semantic_scholar", "openalex"],
     "max_results": 10,
     "rrf_k": 60,
     "source_weights": {},
@@ -76,7 +74,7 @@ This makes the `webminisearch` command available inside the virtual environment.
 | `source_weights` | Per-source score multiplier, for example `{"crossref": 0.5}`; missing sources keep their default weight (see [Ranking](#ranking)) |
 | `timeout`, `max_retries` | Per-request timeout in seconds, and retries on rate limits and server errors |
 | `max_workers` | Requests run in parallel |
-| `region`, `safesearch` | Passed to the web engines (`region` as `us-en`, `it-it`, ...; `safesearch` as `on`, `moderate`, `off`) |
+| `region`, `safesearch` | Passed to DuckDuckGo (`region` as `us-en`, `it-it`, ...; `safesearch` as `on`, `moderate`, `off`) |
 | `wikipedia_language` | Wikipedia edition, such as `en` or `it` |
 | `google_ai_model`, `google_ai_timeout` | Gemini model used by `google_ai`, and the seconds allowed for one call, searches included |
 
@@ -171,7 +169,7 @@ To find out which sources can be searched right now:
 ```python
 from webminisearch import list_sources, usable_sources
 
-print(usable_sources())                  # ['duckduckgo', 'brave', ..., 'europe_pmc']
+print(usable_sources())                  # ['duckduckgo', 'wikipedia', ..., 'europe_pmc']
 for info in list_sources():
     print(info.name, info.kind, info.usable, info.key_set, info.billed)
 ```
@@ -240,13 +238,13 @@ This is Reciprocal Rank Fusion. It rewards agreement: with the default `k = 60`,
 |---|---|
 | 2 | `google_ai` |
 | 1.5 | `semantic_scholar`, `openalex` |
-| 1 | `arxiv`, `crossref`, `duckduckgo`, `brave`, `mojeek`, `startpage` (and the disabled web engines) |
+| 1 | `arxiv`, `crossref`, `duckduckgo` |
 | 0.75 | `europe_pmc` |
 | 0.5 | `wikipedia` |
 
-The academic and Wikipedia weights come from a benchmark run on 2026-11-22: 12 queries per batch, each source queried on its own, top 5 graded by hand. Semantic Scholar and OpenAlex put all six known papers first. Crossref returns many non-papers (figures, tables, commentaries). Europe PMC sorts newest first and matches full texts, so it is strong on biomedical queries only. Wikipedia's first hit is often right, but the hits after it are mostly noise. `brave`, `mojeek` and `startpage` were blocked on every request and could not be judged, so they keep weight 1. With `k = 60` weights act strongly when lists do not overlap: a source's first hit at weight 0.5 scores 0.5 / 61 = 0.008, below the tenth hit of a source at weight 1 (1 / 70 = 0.014). Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
+The academic and Wikipedia weights come from a benchmark run on 2026-11-22: 12 queries per batch, each source queried on its own, top 5 graded by hand. Semantic Scholar and OpenAlex put all six known papers first. Crossref returns many non-papers (figures, tables, commentaries). Europe PMC is strong on biomedical queries only; restricting it to title, abstract and authors raised its score (nDCG@5 0.43 → 0.54) but not enough to change its weight. Wikipedia's first hit is often right, but the hits after it are mostly noise. With `k = 60` weights act strongly when lists do not overlap: a source's first hit at weight 0.5 scores 0.5 / 61 = 0.008, below the tenth hit of a source at weight 1 (1 / 70 = 0.014). Ties are broken by the number of lists, then by the best single rank. The per-query rank applies the same formula to that query's lists only.
 
-Engines that resell the same index count as separate lists: DuckDuckGo serves Bing results, Startpage serves Google's. If a release of `ddgs` re-enables `bing` or `google`, select only one of each pair, or lower its weight, so that the same index does not count twice.
+Sources that resell the same index count as separate lists: DuckDuckGo serves Bing results. If you add a source built on Bing, select only one of the two, or lower its weight, so that the same index does not count twice.
 
 ## Development
 

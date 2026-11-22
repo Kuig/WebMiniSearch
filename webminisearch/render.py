@@ -19,7 +19,7 @@ def _link_text(text: str) -> str:
 
 
 def format_ranks(result: RankedResult, queries: list[str]) -> str:
-    """Summarise a result's ranks as ``q1: duckduckgo 2, brave 1 · q2: arxiv 1``.
+    """Summarise a result's ranks as ``q1: duckduckgo 2, wikipedia 1 · q2: arxiv 1``.
 
     Args:
         result: A fused result.

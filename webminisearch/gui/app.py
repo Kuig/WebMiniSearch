@@ -133,7 +133,7 @@ with st.sidebar:
         st.number_input("Retries", min_value=0, max_value=10, key="max_retries",
                         help="Retries on rate limits and server errors. Some sources require more and get them anyway.")
         st.number_input("Parallel requests", min_value=1, max_value=64, key="max_workers")
-        st.text_input("Region", key="region", help="Web engine region, such as us-en, uk-en or it-it.")
+        st.text_input("Region", key="region", help="DuckDuckGo region, such as us-en, uk-en or it-it.")
         st.segmented_control("Safe search", options=list(SAFESEARCH_LEVELS), required=True, key="safesearch")
         st.text_input("Wikipedia language", key="wikipedia_language", help="Language edition, such as en or it.")
     with st.expander("Google AI"):

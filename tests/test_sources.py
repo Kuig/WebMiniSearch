@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from _support import INPUT_DIR, load_bytes, load_json, offline_config, setUpModule, tearDownModule  # noqa: F401
@@ -11,10 +10,9 @@ from webminisearch.sources.arxiv import build_arxiv_query, parse_arxiv
 from webminisearch.sources.base import SourceError, clean_text, parse_count, parse_year
 from webminisearch.sources.crossref import parse_crossref
 from webminisearch.sources.duckduckgo import parse_duckduckgo, resolve_result_url
-from webminisearch.sources.europe_pmc import parse_europe_pmc
+from webminisearch.sources.europe_pmc import build_europe_pmc_query, build_europe_pmc_title_query, parse_europe_pmc
 from webminisearch.sources.openalex import abstract_from_inverted_index, parse_openalex
 from webminisearch.sources.semantic_scholar import parse_semantic_scholar
-from webminisearch.sources.web import WebEngineSource
 from webminisearch.sources.wikipedia import parse_wikipedia
 
 
@@ -104,6 +102,18 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(hits[0].year, 2026)
         self.assertEqual(hits[0].citation_count, 0)
 
+    def test_europe_pmc_queries(self) -> None:
+        self.assertEqual(
+            build_europe_pmc_query("Jumper and AlphaFold"),
+            '(TITLE_ABS:"Jumper" OR AUTH:"Jumper") AND (TITLE_ABS:"AlphaFold" OR AUTH:"AlphaFold")',
+        )
+        self.assertEqual(build_europe_pmc_query("off-target"), '(TITLE_ABS:"off-target" OR AUTH:"off-target")')
+        with self.assertRaises(SourceError):
+            build_europe_pmc_query('"()"')
+        self.assertEqual(build_europe_pmc_title_query('gut "microbiome" and depression'),
+                         'TITLE:"gut microbiome and depression"')
+        self.assertIsNone(build_europe_pmc_title_query("crispr"))
+
     def test_duckduckgo(self) -> None:
         page = (INPUT_DIR / "duckduckgo.html").read_text(encoding="utf-8")
         hits = parse_duckduckgo(page)
@@ -126,70 +136,6 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(resolve_result_url("//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.org%2F%3Fq%3D1"), "https://a.org/?q=1")
         self.assertEqual(resolve_result_url("https://b.org/x"), "https://b.org/x")
         self.assertEqual(resolve_result_url("/html/?q=next"), "")
-
-
-class _FakeEngine:
-    """Stands in for a ddgs engine class."""
-
-    provider = "bing"
-    search_method = "GET"
-    search_url = "https://example.org/search"
-    pages: list[tuple[int, str, list]] = []
-
-    def __init__(self, timeout: int | None = None) -> None:
-        self.http_client = self
-        self._page = 0
-
-    def build_payload(self, **kwargs: object) -> dict:
-        self._page = kwargs["page"]
-        return {}
-
-    def request(self, method: str, url: str, **kwargs: object) -> SimpleNamespace:
-        status, text, _ = self.pages[self._page - 1]
-        return SimpleNamespace(status_code=status, text=text)
-
-    def extract_results(self, text: str) -> list:
-        return self.pages[self._page - 1][2]
-
-    def post_extract_results(self, results: list) -> list:
-        return results
-
-
-def _result(href: str) -> SimpleNamespace:
-    return SimpleNamespace(title=f"<b>{href}</b>", href=href, body="body")
-
-
-class WebEngineSourceTest(unittest.TestCase):
-    def _search(self, pages: list, max_results: int = 3) -> list:
-        _FakeEngine.pages = pages
-        with patch("webminisearch.sources.web._engine_classes", return_value={"fake": _FakeEngine}):
-            return WebEngineSource("fake").search("q", max_results, offline_config())
-
-    def test_pages_are_concatenated_in_engine_order(self) -> None:
-        hits = self._search([
-            (200, "", [_result("https://a.org"), _result("https://b.org")]),
-            (200, "", [_result("https://b.org"), _result("https://c.org"), _result("https://d.org")]),
-        ])
-        self.assertEqual([h.url for h in hits], ["https://a.org", "https://b.org", "https://c.org"])
-        self.assertEqual(hits[0].title, "https://a.org")
-
-    def test_stops_when_a_page_brings_nothing_new(self) -> None:
-        hits = self._search([(200, "", [_result("https://a.org")]), (200, "", [_result("https://a.org")])])
-        self.assertEqual(len(hits), 1)
-
-    def test_blocked_responses_are_failures(self) -> None:
-        with self.assertRaisesRegex(SourceError, "HTTP 202: blocked"):
-            self._search([(202, "", [])])
-        with self.assertRaisesRegex(SourceError, "bot challenge"):
-            self._search([(200, "Please solve this CAPTCHA", [])])
-        with self.assertRaisesRegex(SourceError, "no results could be read"):
-            self._search([(200, "<html></html>", [])])
-
-    def test_upstream_and_availability(self) -> None:
-        with patch("webminisearch.sources.web._engine_classes", return_value={"fake": _FakeEngine}):
-            self.assertEqual(WebEngineSource("fake").upstream, "bing")
-            self.assertIsNone(WebEngineSource("fake").unavailable_reason())
-            self.assertIn("disabled", WebEngineSource("gone").unavailable_reason())
 
 
 class RegistryTest(unittest.TestCase):
@@ -216,13 +162,13 @@ class RegistryTest(unittest.TestCase):
 
     def test_list_sources_structured_fields(self) -> None:
         config = offline_config(default_sources=["academic"], source_weights={"arxiv": 0.5})
-        with patch.object(SOURCES["brave"], "unavailable_reason", return_value="disabled"):
+        with patch.object(SOURCES["crossref"], "unavailable_reason", return_value="disabled"):
             infos = {i.name: i for i in list_sources(config)}
         google = infos["google_ai"]
         self.assertEqual((google.available, google.usable, google.key_required, google.key_set, google.billed),
                          (True, False, True, False, True))
         self.assertEqual((google.default_weight, google.weight), (2.0, 2.0))
-        self.assertEqual((infos["brave"].available, infos["brave"].usable), (False, False))
+        self.assertEqual((infos["crossref"].available, infos["crossref"].usable), (False, False))
         wikipedia = infos["wikipedia"]
         self.assertEqual((wikipedia.usable, wikipedia.key_set, wikipedia.billed, wikipedia.in_default),
                          (True, None, False, False))
@@ -236,17 +182,17 @@ class RegistryTest(unittest.TestCase):
         weights = {i.name: i.default_weight for i in list_sources(offline_config())}
         self.assertEqual(
             {name: weights[name] for name in ("semantic_scholar", "openalex", "arxiv", "crossref",
-                                              "europe_pmc", "wikipedia", "duckduckgo", "brave")},
+                                              "europe_pmc", "wikipedia", "duckduckgo")},
             {"semantic_scholar": 1.5, "openalex": 1.5, "arxiv": 1.0, "crossref": 1.0,
-             "europe_pmc": 0.75, "wikipedia": 0.5, "duckduckgo": 1.0, "brave": 1.0},
+             "europe_pmc": 0.75, "wikipedia": 0.5, "duckduckgo": 1.0},
         )
 
     def test_usable_sources(self) -> None:
-        with patch.object(SOURCES["brave"], "unavailable_reason", return_value="disabled"):
+        with patch.object(SOURCES["crossref"], "unavailable_reason", return_value="disabled"):
             names = usable_sources(offline_config())
             infos = list_sources(offline_config(), usable_only=True)
         self.assertNotIn("google_ai", names)
-        self.assertNotIn("brave", names)
+        self.assertNotIn("crossref", names)
         self.assertIn("wikipedia", names)
         self.assertEqual([i.name for i in infos], names)
         self.assertEqual(names, [n for n in SOURCES if n in names])
@@ -274,6 +220,34 @@ class DuckDuckGoSourceTest(unittest.TestCase):
             with self.subTest(message=message), patch("webminisearch.sources.base.get", return_value=body):
                 with self.assertRaisesRegex(SourceError, message):
                     SOURCES["duckduckgo"].search("q", 5, offline_config())
+
+
+def _pmc_response(*dois: str) -> dict:
+    return {"resultList": {"result": [{"title": d, "doi": d} for d in dois]}}
+
+
+class EuropePmcSourceTest(unittest.TestCase):
+    def test_title_phrase_hits_lead_and_duplicates_are_dropped(self) -> None:
+        responses = [_pmc_response("10.1000/a", "10.1000/b"), _pmc_response("10.1000/c", "10.1000/a", "10.1000/d")]
+        with patch.object(SOURCES["europe_pmc"], "_get_json", side_effect=responses) as fake:
+            hits = SOURCES["europe_pmc"].search("protein structure", 3, offline_config())
+        self.assertEqual([h.doi for h in hits], ["10.1000/a", "10.1000/b", "10.1000/c"])
+        queries = [c.args[1]["query"] for c in fake.call_args_list]
+        self.assertEqual(queries[0], 'TITLE:"protein structure"')
+        self.assertTrue(queries[1].startswith('(TITLE_ABS:"protein"'))
+
+    def test_full_title_page_skips_the_second_request(self) -> None:
+        with patch.object(SOURCES["europe_pmc"], "_get_json",
+                          return_value=_pmc_response("10.1000/a", "10.1000/b")) as fake:
+            hits = SOURCES["europe_pmc"].search("protein structure", 2, offline_config())
+        self.assertEqual(len(hits), 2)
+        self.assertEqual(fake.call_count, 1)
+
+    def test_one_word_makes_one_request(self) -> None:
+        with patch.object(SOURCES["europe_pmc"], "_get_json", return_value=_pmc_response("10.1000/a")) as fake:
+            SOURCES["europe_pmc"].search("crispr", 5, offline_config())
+        self.assertEqual(fake.call_count, 1)
+        self.assertEqual(fake.call_args.args[1]["query"], '(TITLE_ABS:"crispr" OR AUTH:"crispr")')
 
 
 class MinimumRetriesTest(unittest.TestCase):

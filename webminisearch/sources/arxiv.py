@@ -1,28 +1,28 @@
 """arXiv preprints through the arXiv query API (Atom feed)."""
 from __future__ import annotations
 
-import re
 import xml.etree.ElementTree as ET
 
 from webminisearch.config import SearchConfig
 from webminisearch.identity import arxiv_id_from_url, normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, SourceError, clean_text, parse_year
+from webminisearch.sources.base import (
+    SNIPPET_MAX_CHARS,
+    Source,
+    SourceError,
+    clean_text,
+    parse_year,
+    query_terms,
+)
 
 _NS = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
-_TERM_RE = re.compile(r"[\w\-.]+", re.UNICODE)
-_STOP_WORDS = frozenset(
-    "a an and are as at be but by for if in into is it no not of on or such "
-    "that the their then there these they this to was will with".split()
-)
-"""Lucene's English stop words. arXiv does not index them, so ``all:for`` in an
-AND chain empties the result list (``attention is all you need`` found nothing)."""
 
 
 def build_arxiv_query(query: str) -> str:
     """Translate free text into an arXiv ``search_query`` matching every term.
 
-    Stop words are dropped, unless the query has nothing else.
+    Stop words are dropped (see :func:`query_terms`): arXiv does not index
+    them, so ``all:for`` in the AND chain would empty the list.
 
     Args:
         query: Free-text query.
@@ -33,10 +33,9 @@ def build_arxiv_query(query: str) -> str:
     Raises:
         SourceError: When the query has no searchable term.
     """
-    terms = _TERM_RE.findall(query)
+    terms = query_terms(query)
     if not terms:
         raise SourceError("query has no searchable term for arXiv")
-    terms = [t for t in terms if t.lower() not in _STOP_WORDS] or terms
     return " AND ".join(f"all:{term}" for term in terms)
 
 
