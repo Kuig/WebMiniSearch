@@ -6,14 +6,8 @@ from typing import Any
 from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import (
-    SNIPPET_MAX_CHARS,
-    Source,
-    abstract_text,
-    clean_text,
-    parse_count,
-    parse_year,
-)
+from webminisearch.sources.base import Source
+from webminisearch.text import abstract_fields, clean_text, parse_count, parse_year
 
 _SELECT = (
     "id,doi,display_name,publication_year,primary_location,authorships,"
@@ -39,6 +33,8 @@ def abstract_from_inverted_index(index: dict[str, list[int]] | None) -> str:
 def parse_openalex(data: Any) -> list[SearchHit]:
     """Turn a ``/works?search=`` response into hits.
 
+    Titles and abstracts can carry HTML (``<i>E. coli</i>``), so both are cleaned as markup.
+
     Args:
         data: Decoded JSON.
 
@@ -49,12 +45,10 @@ def parse_openalex(data: Any) -> list[SearchHit]:
     for work in data.get("results") or []:
         location = work.get("primary_location") or {}
         venue = (location.get("source") or {}).get("display_name") or location.get("raw_source_name")
-        abstract = abstract_text(abstract_from_inverted_index(work.get("abstract_inverted_index")))
         hits.append(SearchHit(
             title=clean_text(work.get("display_name")),
             url=location.get("landing_page_url") or work.get("doi") or work.get("id", ""),
-            snippet=clean_text(abstract, SNIPPET_MAX_CHARS),
-            abstract=abstract,
+            **abstract_fields(abstract_from_inverted_index(work.get("abstract_inverted_index"))),
             doi=normalize_doi(work.get("doi")),
             authors=[
                 a["author"]["display_name"]
@@ -83,7 +77,7 @@ class OpenAlexSource(Source):
             "https://api.openalex.org/works",
             {
                 "search": query, "per-page": max_results, "select": _SELECT,
-                "api_key": config.openalex_api_key,
+                "api_key": self.api_key(config),
             },
             config,
         )

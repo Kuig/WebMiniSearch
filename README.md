@@ -15,23 +15,23 @@ The same document found by several sources is merged into one result, matched by
 | Source | Kind | Access | Notes |
 |---|---|---|---|
 | `duckduckgo` | web | scraped HTML page | Serves Bing results; one page, about 10 results per query |
-| `wikipedia` | reference | MediaWiki API | Language set by `wikipedia_language` |
-| `wikidata` | reference | MediaWiki API (full-text search) | Items with label and description; finds an item by its description too. Labels in `wikipedia_language` |
-| `wiktionary` | reference | MediaWiki API | Dictionary entries; edition set by `wikipedia_language` |
+| `wikipedia` | reference | MediaWiki API | Language set by `wikimedia_language` |
+| `wikidata` | reference | MediaWiki API (full-text search) | Items with label and description; finds an item by its description too. Labels in `wikimedia_language` |
+| `wiktionary` | reference | MediaWiki API | Dictionary entries; edition set by `wikimedia_language` |
 | `arxiv` | academic | arXiv API | 3 s between requests |
 | `semantic_scholar` | academic | Academic Graph API | API key recommended: anonymous requests are often refused. 1 request per second, retried with backoff |
 | `openalex` | academic | OpenAlex API | Small anonymous allowance; a free key raises it |
 | `crossref` | academic | Crossref REST API | One request per second |
 | `europe_pmc` | academic | Europe PMC REST API | Life sciences; matches title, abstract and authors, exact title phrase first |
 | `stackexchange` | technical | Stack Exchange API | Questions on the site set by `stackexchange_site`; 300 requests a day without a key, 10,000 with a free one |
-| `github` | technical | GitHub search API | Repositories; 6 s between requests (10 a minute without a token) |
+| `github` | technical | GitHub search API | Repositories; 6 s between requests without a token (10 a minute), 2 s with one |
 | `hackernews` | technical | Algolia HN search API | Stories, linked to the page they share |
 | `mdn` | technical | MDN site search | MDN Web Docs in English; the API is the site's own, not a documented one |
 | `ietf_rfc` | standards | Datatracker API | RFCs holding the query as a phrase in the title, then in the abstract, oldest first |
-| `nvd` | standards | NVD CVE API 2.0 | CVE records; 6 s between requests without a key |
+| `nvd` | standards | NVD CVE API 2.0 | CVE records; 6 s between requests without a key, 0.6 s with one |
 | `google_ai` | ai | Gemini with Google Search grounding | Google API key required; **every query is a billed model call**. Weighs 2 by default; keeps every cited page; also writes an answer |
 
-Groups can be used wherever a source name is accepted: one per kind (`web`, `reference`, `academic`, `technical`, `standards`, `ai`) and `all`. Unavailable members of a group are skipped. `all` includes `google_ai`, so it is billed too; no default source is.
+Groups can be used wherever a source name is accepted: one per kind (`web`, `reference`, `academic`, `technical`, `standards`, `ai`) and `all`. A group skips the sources whose required API key is missing, so without a Google key `all` leaves `google_ai` out; a source named on its own without its required key is an error. With the key, `all` includes `google_ai`, so it is billed too; no default source is.
 
 How each source searches, and what it cannot find, is described in [docs/sources.md](docs/sources.md).
 
@@ -74,7 +74,7 @@ webminisearch sources
 webminisearch sources --format json --usable-only
 ```
 
-`webminisearch sources` lists the sources, their availability and API key state, and the groups. `--format json` prints the same data as JSON (the fields of `SourceInfo`, see [docs/api.md](docs/api.md)), and `--usable-only` keeps only the sources a search would try now.
+`webminisearch sources` lists the sources, whether each can be used now, the state of its API key, and the groups. `--format json` prints the same data as JSON (the fields of `SourceInfo`, see [docs/api.md](docs/api.md)), and `--usable-only` keeps only the sources a search can use now.
 
 `search` flags:
 
@@ -87,7 +87,7 @@ webminisearch sources --format json --usable-only
 | `--bibtex-abstracts` | Entries with the abstract, or the snippet as `annote` when there is none; implies `--bibtex` |
 | `--output` | Write the report to a file; without it the report goes to stdout and progress messages to stderr |
 | `--rrf-k` | Fusion constant `k` for this run |
-| `--config` | Path to an alternative `config.json` |
+| `--config` | Path to an alternative `config.json`; a path that does not exist is an error |
 
 The Markdown report opens with a ranking table, followed by the details of each result and the failed requests:
 
@@ -117,8 +117,8 @@ The Markdown report opens with a ranking table, followed by the details of each 
 
 | Tool | Purpose |
 |---|---|
-| `webminisearch_search(queries, sources=None, max_results=None, output_format="markdown", bibtex=False, bibtex_abstracts=False)` | Run the queries and return the ranked report (`markdown`, `json`, or `bibtex` for a `.bib` file); `bibtex` adds an entry to every result, `bibtex_abstracts` puts the abstract in it |
-| `webminisearch_list_sources(output_format="markdown", usable_only=False)` | List sources, groups, availability and API key state (`markdown` or `json`); `usable_only` keeps only the sources a search would try now |
+| `webminisearch_search(queries, sources=None, max_results=None, output_format="markdown", bibtex="off")` | Run the queries and return the ranked report (`markdown`, `json`, or `bibtex` for a `.bib` file); `bibtex="entries"` adds an entry to every result, `"abstracts"` puts the abstract in it |
+| `webminisearch_list_sources(output_format="markdown", usable_only=False)` | List sources, groups and API key state (`markdown` or `json`); `usable_only` keeps only the sources a search can use now |
 
 A search where every source fails is reported as a tool error. The Markdown report includes the AI answers when `google_ai` is searched.
 
@@ -151,7 +151,7 @@ Every public function and data class is described in [docs/api.md](docs/api.md).
 webminisearch gui
 ```
 
-The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network and region options and the Google AI model in expanders. The buttons under the sources, one per group, replace the selection with that group. The Gemini model is picked from the models your Google key can use, listed once an hour (**Refresh models** reloads the list; listing is not billed); another id can still be typed in. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown. **Include BibTeX**, under the queries, adds an entry to every result and a button to download them as a `.bib` file; **With abstracts** puts the abstract in each entry.
+The sidebar holds every setting of `config.json`: sources, results per list and the fusion constant, with per-source weights, the network, DuckDuckGo and Wikimedia options and the Google AI model in expanders. Sources whose required API key is missing are not offered. The buttons under the sources, one per group, replace the selection with that group. A `config.json` that cannot be read is reported in the sidebar, and the defaults are used. The Gemini model is picked from the models your Google key can use, listed once an hour (**Refresh models** reloads the list; listing is not billed); another id can still be typed in. Changes apply to the next search at once; **Save settings** writes them to `config.json` (API keys stay in `secrets.json`). In the main area you type the queries, one per line. The results show the global ranking, one tab per query with the rank from each source, an **AI answers** tab when `google_ai` was searched, the failed requests, and buttons to download the report as JSON or Markdown. The **BibTeX** control under the queries adds an entry to every result and a button to download them as a `.bib` file; **BibTeX with abstracts** puts the abstract in each entry too.
 
 ### Windows Integration
 

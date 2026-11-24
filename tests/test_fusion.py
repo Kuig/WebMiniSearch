@@ -4,7 +4,8 @@ import unittest
 
 from _support import hit, setUpModule, tearDownModule  # noqa: F401
 
-from webminisearch.fusion import ResultList, fuse
+from webminisearch.fusion import fuse
+from webminisearch.models import ResultList
 
 
 def ranked(query: str, source: str, urls: list[str]) -> ResultList:
@@ -103,6 +104,27 @@ class FuseTest(unittest.TestCase):
         ]
         self.assertEqual(fuse(lists, ["q"], ["a", "b", "c"])[0].citation_count, 12)
         self.assertIsNone(fuse(lists[2:], ["q"], ["c"])[0].citation_count)
+
+    def test_published_doi_beats_the_arxiv_doi(self) -> None:
+        lists = [
+            ResultList("q", "openalex", [hit("https://openalex.org/W1", doi="10.48550/arxiv.2005.11401",
+                                             source="openalex", query="q", rank=1)], kind="academic"),
+            ResultList("q", "s2", [hit("https://s2.org/p", doi="10.5555/journal.123", arxiv_id="2005.11401",
+                                       source="s2", query="q", rank=2)], kind="academic"),
+            ResultList("q", "web", [hit("https://arxiv.org/abs/2005.11401", source="web", query="q", rank=1)],
+                       kind="web"),
+        ]
+        merged = fuse(lists, ["q"], ["openalex", "s2", "web"])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual((merged[0].key, merged[0].doi), ("doi:10.5555/journal.123", "10.5555/journal.123"))
+        self.assertEqual(merged[0].kinds, ["academic", "web"])
+
+    def test_arxiv_id_comes_from_an_arxiv_doi_too(self) -> None:
+        lists = [ResultList("q", "a", [hit("https://openalex.org/W1", doi="10.48550/arxiv.2005.11401",
+                                           source="a", query="q", rank=1)])]
+        result = fuse(lists, ["q"], ["a"])[0]
+        self.assertEqual((result.doi, result.arxiv_id), ("10.48550/arxiv.2005.11401", "2005.11401"))
+        self.assertEqual(result.kinds, [])  # a list without a kind adds none
 
     def test_empty_lists(self) -> None:
         self.assertEqual(fuse([ResultList("q", "a", [])], ["q"], ["a"]), [])

@@ -6,15 +6,10 @@ from typing import Any
 from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, abstract_text, clean_text, parse_count
+from webminisearch.sources.base import Source
+from webminisearch.text import abstract_fields, clean_text, csl_year_month, parse_count
 
 _SELECT = "DOI,title,URL,container-title,author,issued,abstract,is-referenced-by-count"
-
-
-def _year(issued: dict | None) -> int | None:
-    parts = (issued or {}).get("date-parts") or [[None]]
-    year = parts[0][0] if parts and parts[0] else None
-    return year if isinstance(year, int) else None
 
 
 def _author(author: dict) -> str:
@@ -38,11 +33,10 @@ def parse_crossref(data: Any) -> list[SearchHit]:
         hits.append(SearchHit(
             title=clean_text(titles[0]) if titles else (doi or ""),
             url=item.get("URL") or (f"https://doi.org/{doi}" if doi else ""),
-            snippet=clean_text(abstract_text(item.get("abstract")), SNIPPET_MAX_CHARS),
-            abstract=abstract_text(item.get("abstract")),
+            **abstract_fields(item.get("abstract")),
             doi=doi,
             authors=[name for name in (_author(a) for a in item.get("author") or []) if name],
-            year=_year(item.get("issued")),
+            year=csl_year_month(item)[0],
             venue=clean_text(containers[0]) if containers else None,
             citation_count=parse_count(item.get("is-referenced-by-count")),
         ))

@@ -21,24 +21,31 @@ import threading
 import unicodedata
 import urllib.parse
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+from typing import Any, Literal, get_args
 
 from webminisearch._net import HttpError, Throttle, get_json, head_location
 from webminisearch.config import SearchConfig
 from webminisearch.identity import (
+    DOI_RESOLVER_HOSTS,
     arxiv_doi,
     arxiv_id_from_doi,
     doi_from_path,
     doi_from_url,
+    host,
     normalize_arxiv_id,
     normalize_doi,
 )
 from webminisearch.logger import log_warning
 from webminisearch.models import BibEntry, RankedResult
-from webminisearch.sources import SOURCES
-from webminisearch.sources.base import STOP_WORDS, abstract_text, clean_text
+from webminisearch.text import STOP_WORDS, abstract_text, clean_text, csl_year_month
+
+BibtexMode = Literal["off", "entries", "abstracts"]
+"""Whether a search builds BibTeX entries: none, entries, or entries with abstracts."""
+
+BIBTEX_MODES: tuple[str, ...] = get_args(BibtexMode)
 
 CSL_JSON = "application/vnd.citationstyles.csl+json"
 
@@ -65,7 +72,6 @@ _CSL_TYPES = {
 }
 """CSL and Crossref work types and their BibTeX type; anything else is ``misc``."""
 
-_RESOLVER_HOSTS = frozenset({"doi.org", "dx.doi.org"})
 _EDITED_TYPES = frozenset({"book", "incollection", "inproceedings"})
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _FIELD_ORDER = (
@@ -83,7 +89,7 @@ _SPECIAL = {
     "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
 }
 _TITLE_TOKEN_RE = re.compile("(\\s+|[-/:‐-―])")
-_INITIALS_NAME_RE = re.compile(r"^(?P<family>\S.*?) (?P<initials>[A-Z]{1,3})$")
+_AND_RE = re.compile(r"\sand\s", re.IGNORECASE)
 _KEY_WORD_RE = re.compile(r"[a-z0-9]+")
 _PAGE_RANGE_RE = re.compile("\\s*[-\u2010-\u2015]+\\s*")
 
@@ -99,12 +105,31 @@ class BibDraft:
     Attributes:
         entry_type: BibTeX type.
         fields: Raw field values by lowercase name. ``author`` and
-            ``editor`` hold names already in BibTeX form (``Family, Given``);
-            every other value is plain text, escaped when rendered.
+            ``editor`` hold names in BibTeX form (``Family, Given``); a name
+            in braces is an organisation, already escaped. Every other value
+            is plain text, escaped when rendered.
+        origin: Where the fields come from: ``doi``, ``metadata`` or ``web``.
+        note: Why a richer origin was not used, or ``None``.
     """
 
     entry_type: str
     fields: dict[str, Any] = field(default_factory=dict)
+    origin: str = ""
+    note: str | None = None
+
+    @classmethod
+    def of(cls, entry_type: str, fields: dict[str, Any], origin: str) -> BibDraft:
+        """Build a draft, leaving out the empty fields.
+
+        Args:
+            entry_type: BibTeX type.
+            fields: Field values; empty strings and lists are dropped.
+            origin: ``doi``, ``metadata`` or ``web``.
+
+        Returns:
+            The draft.
+        """
+        return cls(entry_type, {k: v for k, v in fields.items() if v}, origin)
 
     @property
     def names(self) -> list[str]:
@@ -122,10 +147,10 @@ def csl_name(person: dict) -> str:
 
     Returns:
         The name, or ``""`` when it has none. A literal (organisation) name
-        is wrapped in braces so BibTeX keeps it whole.
+        is escaped and wrapped in braces, so BibTeX keeps it whole.
     """
     if person.get("literal"):
-        return "{" + person["literal"].strip() + "}"
+        return "{" + escape(str(person["literal"]).strip()) + "}"
     family = " ".join(p for p in (person.get("non-dropping-particle"), person.get("family")) if p).strip()
     given = " ".join(p for p in (person.get("given"), person.get("dropping-particle")) if p).strip()
     suffix = (person.get("suffix") or "").strip()
@@ -135,24 +160,9 @@ def csl_name(person: dict) -> str:
     return ", ".join(p for p in parts if p)
 
 
-def source_name(name: str) -> str:
-    """Make a name reported by a search source safe for BibTeX.
-
-    ``Given Family`` and ``Family, Given`` are already understood by BibTeX.
-    ``Family JA``, Europe PMC's form, would be read as given ``Family`` and
-    family ``JA``, so it becomes ``Family, J. A.``.
-
-    Args:
-        name: An author name as a source reported it.
-
-    Returns:
-        The name in a form BibTeX splits correctly.
-    """
-    name = " ".join(name.split())
-    match = _INITIALS_NAME_RE.match(name)
-    if match and "," not in name:
-        return f"{match['family']}, " + " ".join(f"{letter}." for letter in match["initials"])
-    return name
+def _source_authors(result: RankedResult) -> list[str]:
+    """Return the authors the sources reported, whitespace collapsed; ``Given Family`` is read correctly by BibTeX."""
+    return [" ".join(name.split()) for name in result.authors if name.strip()]
 
 
 def _family(name: str) -> str:
@@ -176,22 +186,43 @@ def _scalar_text(value: Any) -> str:
     return _first_text(value)
 
 
-def _csl_date(csl: dict) -> tuple[int | None, int | None]:
-    for key in ("issued", "published-print", "published-online", "published"):
-        parts = (csl.get(key) or {}).get("date-parts") or []
-        first = parts[0] if parts and isinstance(parts[0], list) else []
-        try:
-            year = int(first[0]) if first and first[0] is not None else None
-            month = int(first[1]) if len(first) > 1 and first[1] is not None else None
-        except (TypeError, ValueError):
-            continue
-        if year:
-            return year, month if month and 1 <= month <= 12 else None
-    return None, None
+def _eprint_fields(arxiv_id: str) -> dict[str, str]:
+    return {"eprint": arxiv_id, "archiveprefix": "arXiv"}
 
 
 def _arxiv_fields(arxiv_id: str) -> dict[str, str]:
-    return {"howpublished": f"arXiv preprint arXiv:{arxiv_id}", "eprint": arxiv_id, "archiveprefix": "arXiv"}
+    return {"howpublished": f"arXiv preprint arXiv:{arxiv_id}", **_eprint_fields(arxiv_id)}
+
+
+def _misc_venue(csl: dict, container: str, publisher: str, title: str) -> dict[str, str]:
+    # Crossref types some whole books "other", with their own title as container.
+    howpublished = next((v for v in (container, publisher) if v and v.casefold() != title.casefold()), "")
+    return {"howpublished": howpublished, "publisher": publisher if publisher != howpublished else ""}
+
+
+_VenueBuilder = Callable[[dict, str, str, str], dict[str, str]]
+_VENUE_FIELDS: dict[str, _VenueBuilder] = {
+    "article": lambda csl, container, publisher, title: {"journal": container},
+    "inproceedings": lambda csl, container, publisher, title: {"booktitle": container, "publisher": publisher},
+    "incollection": lambda csl, container, publisher, title: {"booktitle": container, "publisher": publisher},
+    "book": lambda csl, container, publisher, title: {"publisher": publisher,
+                                                      "address": _first_text(csl.get("publisher-place"))},
+    "techreport": lambda csl, container, publisher, title: {"institution": publisher or container},
+    "phdthesis": lambda csl, container, publisher, title: {"school": publisher or container},
+    "misc": _misc_venue,
+}
+"""Where each BibTeX type puts the container and the publisher of a CSL record."""
+
+
+def _csl_people(csl: dict, entry_type: str) -> dict[str, list[str]]:
+    """Return the author and editor fields; editors stand in for missing authors outside edited volumes."""
+    authors = [n for n in (csl_name(p) for p in csl.get("author") or [] if isinstance(p, dict)) if n]
+    editors = [n for n in (csl_name(p) for p in csl.get("editor") or [] if isinstance(p, dict)) if n]
+    edited = entry_type in _EDITED_TYPES
+    if authors:
+        return {"author": authors, "editor": editors if edited else []}
+    # An edited volume keeps its editors; elsewhere (an RFC's "Ed.") they are the authors.
+    return {"editor" if edited else "author": editors}
 
 
 def csl_to_entry(csl: dict) -> BibDraft:
@@ -201,46 +232,19 @@ def csl_to_entry(csl: dict) -> BibDraft:
         csl: The decoded CSL-JSON object.
 
     Returns:
-        The draft entry.
+        The draft entry, of origin ``doi``.
     """
-    entry_type = _CSL_TYPES.get(str(csl.get("type") or "").lower(), "misc")
     doi = normalize_doi(csl.get("DOI"))
     arxiv_id = arxiv_id_from_doi(doi)
-    if arxiv_id:
-        entry_type = "misc"
-    authors = [n for n in (csl_name(p) for p in csl.get("author") or [] if isinstance(p, dict)) if n]
-    editors = [n for n in (csl_name(p) for p in csl.get("editor") or [] if isinstance(p, dict)) if n]
-    container = _first_text(csl.get("container-title"))
-    publisher = _first_text(csl.get("publisher"))
-    year, month = _csl_date(csl)
-    fields: dict[str, Any] = {"title": _first_text(csl.get("title"))}
-
-    if authors:
-        fields["author"] = authors
-        if editors and entry_type in _EDITED_TYPES:
-            fields["editor"] = editors
-    elif editors:
-        # An edited volume keeps its editors; elsewhere (an RFC's "Ed.") they are the authors.
-        fields["editor" if entry_type in _EDITED_TYPES else "author"] = editors
-
+    entry_type = "misc" if arxiv_id else _CSL_TYPES.get(str(csl.get("type") or "").lower(), "misc")
+    title = _first_text(csl.get("title"))
+    year, month = csl_year_month(csl)
+    fields: dict[str, Any] = {"title": title, **_csl_people(csl, entry_type)}
     if arxiv_id:
         fields.update(_arxiv_fields(arxiv_id))
-    elif entry_type == "article":
-        fields["journal"] = container
-    elif entry_type in ("inproceedings", "incollection"):
-        fields.update(booktitle=container, publisher=publisher)
-    elif entry_type == "book":
-        fields.update(publisher=publisher, address=_first_text(csl.get("publisher-place")))
-    elif entry_type == "techreport":
-        fields["institution"] = publisher or container
-    elif entry_type == "phdthesis":
-        fields["school"] = publisher or container
     else:
-        title = fields["title"].casefold()
-        fields["howpublished"] = next((v for v in (container, publisher) if v and v.casefold() != title), "")
-        if publisher and publisher != fields["howpublished"]:
-            fields["publisher"] = publisher
-
+        venue = _VENUE_FIELDS[entry_type]
+        fields.update(venue(csl, _first_text(csl.get("container-title")), _first_text(csl.get("publisher")), title))
     fields.update(
         volume=_scalar_text(csl.get("volume")),
         number=_scalar_text(csl.get("issue")),
@@ -248,17 +252,15 @@ def csl_to_entry(csl: dict) -> BibDraft:
         year=str(year) if year else "",
         month=_MONTHS[month - 1] if month else "",
         doi=doi or "",
+        isbn=_first_text(csl.get("ISBN")) if entry_type in ("book", "incollection") else "",
+        issn=_first_text(csl.get("ISSN")) if entry_type == "article" else "",
     )
-    if entry_type in ("book", "incollection"):
-        fields["isbn"] = _first_text(csl.get("ISBN"))
-    if entry_type == "article":
-        fields["issn"] = _first_text(csl.get("ISSN"))
     url = _first_text(csl.get("URL"))
     if url and not doi_from_url(url):
         fields["url"] = url
     if isinstance(csl.get("abstract"), str):
         fields["abstract"] = abstract_text(csl["abstract"])
-    return BibDraft(entry_type, {k: v for k, v in fields.items() if v})
+    return BibDraft.of(entry_type, fields, "doi")
 
 
 def metadata_entry(result: RankedResult) -> BibDraft:
@@ -272,19 +274,16 @@ def metadata_entry(result: RankedResult) -> BibDraft:
         result: A fused result.
 
     Returns:
-        The draft entry.
+        The draft entry, of origin ``metadata``.
     """
     arxiv_id = normalize_arxiv_id(result.arxiv_id) or arxiv_id_from_doi(result.doi)
     venue = (result.venue or "").strip()
-    fields: dict[str, Any] = {
-        "author": [source_name(a) for a in result.authors if a.strip()],
-        "title": result.title,
-    }
+    fields: dict[str, Any] = {"author": _source_authors(result), "title": result.title}
     if venue and venue.lower() != "arxiv":
         entry_type = "article"
         fields["journal"] = venue
         if arxiv_id:
-            fields.update(eprint=arxiv_id, archiveprefix="arXiv")
+            fields.update(_eprint_fields(arxiv_id))
     elif arxiv_id:
         entry_type = "misc"
         fields.update(_arxiv_fields(arxiv_id))
@@ -293,12 +292,7 @@ def metadata_entry(result: RankedResult) -> BibDraft:
     fields.update(year=str(result.year) if result.year else "", doi=normalize_doi(result.doi) or "")
     if result.url and not doi_from_url(result.url):
         fields["url"] = result.url
-    return BibDraft(entry_type, {k: v for k, v in fields.items() if v})
-
-
-def _host(url: str) -> str:
-    host = (urllib.parse.urlsplit(url).hostname or "").lower()
-    return host[4:] if host.startswith("www.") else host
+    return BibDraft.of(entry_type, fields, "metadata")
 
 
 def web_entry(result: RankedResult, accessed: date) -> BibDraft:
@@ -309,18 +303,17 @@ def web_entry(result: RankedResult, accessed: date) -> BibDraft:
         accessed: The access date written in the note.
 
     Returns:
-        The draft entry.
+        The draft entry, of origin ``web``.
     """
-    fields: dict[str, Any] = {
-        "author": [source_name(a) for a in result.authors if a.strip()],
+    return BibDraft.of("misc", {
+        "author": _source_authors(result),
         "title": result.title,
-        "howpublished": (result.venue or "").strip() or _host(result.url),
+        "howpublished": (result.venue or "").strip() or host(result.url),
         "year": str(result.year) if result.year else "",
         "doi": normalize_doi(result.doi) or "",
         "url": result.url,
         "note": f"Accessed: {accessed.isoformat()}",
-    }
-    return BibDraft("misc", {k: v for k, v in fields.items() if v})
+    }, "web")
 
 
 # --- Rendering -------------------------------------------------------------------------
@@ -356,6 +349,24 @@ def protect_title(title: str) -> str:
     return "".join(out)
 
 
+def render_name(name: str) -> str:
+    """Render one name of an ``author`` or ``editor`` list.
+
+    A braced name is an organisation, already escaped by :func:`csl_name`.
+    A name holding the word "and" (``Bill and Melinda Gates Foundation``) is
+    braced, since BibTeX would split it into several people.
+
+    Args:
+        name: A name in BibTeX form.
+
+    Returns:
+        The name, escaped.
+    """
+    if name.startswith("{") and name.endswith("}"):
+        return name
+    return "{" + escape(name) + "}" if _AND_RE.search(name) else escape(name)
+
+
 def _verbatim(value: str) -> str:
     return value.replace("{", "%7B").replace("}", "%7D").replace(" ", "%20")
 
@@ -376,7 +387,7 @@ def render_entry(draft: BibDraft, key: str) -> str:
         if not value:
             continue
         if name in _NAME_FIELDS:
-            rendered = "{" + " and ".join(n if n.startswith("{") else escape(n) for n in value) + "}"
+            rendered = "{" + " and ".join(render_name(n) for n in value) + "}"
         elif name == "month":
             rendered = value
         elif name == "title":
@@ -397,7 +408,7 @@ def _ascii_words(text: str) -> list[str]:
 
 
 def _site_label(url: str) -> str:
-    labels = _host(url).split(".")
+    labels = host(url).split(".")
     if len(labels) >= 3 and len(labels[-1]) == 2 and len(labels[-2]) <= 3:
         return labels[-3]  # bbc.co.uk
     return labels[-2] if len(labels) >= 2 else labels[0]
@@ -420,7 +431,7 @@ def base_key(draft: BibDraft, url: str = "") -> str:
     names = draft.names
     year = draft.fields.get("year", "")
     who = "".join(_ascii_words(_family(names[0]))) if names else ""
-    if not who and url and _host(url) not in _RESOLVER_HOSTS:
+    if not who and url and host(url) not in DOI_RESOLVER_HOSTS:
         who = "".join(_ascii_words(_site_label(url)))
     # The name is skipped in the title, so "psf/requests" by psf gives psf2011requests.
     words = [w for w in _ascii_words(draft.fields.get("title", "")) if w != who]
@@ -460,6 +471,12 @@ def _suffix(index: int) -> str:
 
 # --- Lookup ----------------------------------------------------------------------------
 
+def clear_cache() -> None:
+    """Forget the DOI records fetched so far in this process."""
+    with _cache_lock:
+        _cache.clear()
+
+
 def doi_candidates(result: RankedResult) -> list[str]:
     """List the DOIs worth looking up for a result, most reliable first.
 
@@ -481,7 +498,8 @@ def fetch_csl(doi: str, config: SearchConfig) -> dict:
 
     A HEAD request to doi.org reads where content negotiation points; only a
     host in :data:`METADATA_HOSTS` is then asked, so a landing page is never
-    downloaded. Successful records are cached for the process.
+    downloaded. Both requests are retried as ``max_retries`` says. Successful
+    records are cached for the process.
 
     Args:
         doi: A normalised DOI.
@@ -498,13 +516,14 @@ def fetch_csl(doi: str, config: SearchConfig) -> dict:
         if doi in _cache:
             _cache.move_to_end(doi)
             return _cache[doi]
-    with _DOI_THROTTLE:
+    with _DOI_THROTTLE.hold():
         location = head_location(f"https://doi.org/{urllib.parse.quote(doi, safe='/')}",
-                                 headers={"Accept": CSL_JSON}, timeout=config.timeout)
-        host = (urllib.parse.urlsplit(location).hostname or "").lower() if location else ""
-        if host not in METADATA_HOSTS:
+                                 headers={"Accept": CSL_JSON}, timeout=config.timeout,
+                                 max_retries=config.max_retries)
+        target = host(location) if location else ""
+        if target not in METADATA_HOSTS:
             raise _NoMetadata(f"DOI {doi}: its agency offers no metadata"
-                              + (f" (doi.org points to {host})" if host else ""))
+                              + (f" (doi.org points to {target})" if target else ""))
         data = get_json(location, headers={"Accept": CSL_JSON}, timeout=config.timeout,
                         max_retries=config.max_retries)
     if not isinstance(data, dict):
@@ -517,13 +536,22 @@ def fetch_csl(doi: str, config: SearchConfig) -> dict:
 
 
 def _is_scholarly(result: RankedResult) -> bool:
-    return bool(result.arxiv_id) or any(
-        name in SOURCES and SOURCES[name].kind == "academic" for name in result.sources
-    )
+    return bool(result.arxiv_id) or "academic" in result.kinds
 
 
-def build_entry(result: RankedResult, config: SearchConfig, accessed: date) -> tuple[BibDraft, str, str | None]:
+def _doi_entry(doi: str, result: RankedResult, config: SearchConfig) -> BibDraft:
+    draft = csl_to_entry(fetch_csl(doi, config))
+    if not draft.names and result.authors:  # some agencies register a work without its authors
+        draft.fields["author"] = _source_authors(result)
+    return draft
+
+
+def build_entry(result: RankedResult, config: SearchConfig, accessed: date) -> BibDraft:
     """Go down the chain for one result.
+
+    Every DOI candidate is tried in turn; a failed one leaves a note and the
+    next is tried. No failure escapes: the result then falls back to the
+    sources' metadata or to a web entry.
 
     Args:
         result: A fused result.
@@ -531,17 +559,14 @@ def build_entry(result: RankedResult, config: SearchConfig, accessed: date) -> t
         accessed: Access date for web entries.
 
     Returns:
-        The draft, its origin (``doi``, ``metadata`` or ``web``) and why a
-        richer origin was not used, or ``None``.
+        The draft, with its origin (``doi``, ``metadata`` or ``web``) and, in
+        ``note``, why a richer origin was not used.
     """
     note = None
     reported = {normalize_doi(result.doi), arxiv_doi(result.arxiv_id)}
     for doi in doi_candidates(result):
         try:
-            draft = csl_to_entry(fetch_csl(doi, config))
-            if not draft.names and result.authors:  # some agencies register a work without its authors
-                draft.fields["author"] = [source_name(a) for a in result.authors if a.strip()]
-            return draft, "doi", None
+            return _doi_entry(doi, result, config)
         except _NoMetadata as exc:
             note = str(exc)
         except HttpError as exc:
@@ -551,10 +576,12 @@ def build_entry(result: RankedResult, config: SearchConfig, accessed: date) -> t
                 continue
             note = f"DOI {doi} lookup failed: {exc}"
             log_warning(f"BibTeX: {note}")
-            break
-    if _is_scholarly(result):
-        return metadata_entry(result), "metadata", note
-    return web_entry(result, accessed), "web", note
+        except Exception as exc:  # a malformed record must not cost the whole report
+            note = f"DOI {doi} record unreadable: {type(exc).__name__}: {exc}"
+            log_warning(f"BibTeX: {note}")
+    draft = metadata_entry(result) if _is_scholarly(result) else web_entry(result, accessed)
+    draft.note = note
+    return draft
 
 
 def apply_abstract(draft: BibDraft, result: RankedResult, abstracts: bool) -> None:
@@ -579,11 +606,28 @@ def apply_abstract(draft: BibDraft, result: RankedResult, abstracts: bool) -> No
         draft.fields["annote"] = result.snippet
 
 
+def check_mode(bibtex: str) -> BibtexMode:
+    """Validate a BibTeX mode.
+
+    Args:
+        bibtex: ``off``, ``entries`` or ``abstracts``.
+
+    Returns:
+        The mode.
+
+    Raises:
+        ValueError: For any other value.
+    """
+    if bibtex not in BIBTEX_MODES:
+        raise ValueError(f"bibtex must be one of {', '.join(BIBTEX_MODES)}, got {bibtex!r}")
+    return bibtex  # type: ignore[return-value]
+
+
 def attach_bibtex(
     results: list[RankedResult],
     config: SearchConfig,
+    bibtex: BibtexMode = "entries",
     accessed: date | None = None,
-    abstracts: bool = False,
 ) -> None:
     """Fill ``bibtex`` on every result, with keys unique across the list.
 
@@ -593,15 +637,21 @@ def attach_bibtex(
     Args:
         results: Fused results, in report order; changed in place.
         config: Timeout and retries for the DOI lookups.
+        bibtex: ``entries``, or ``abstracts`` to add the abstract, or the
+            snippet as ``annote`` when there is none (see :func:`apply_abstract`);
+            ``off`` leaves the results untouched.
         accessed: Access date for web entries; ``None`` means today.
-        abstracts: Add the abstract, or the snippet as ``annote`` when there is
-            none (see :func:`apply_abstract`).
+
+    Raises:
+        ValueError: On an unknown mode.
     """
+    if check_mode(bibtex) == "off":
+        return
     accessed = accessed or date.today()
-    built = [build_entry(result, config, accessed) for result in results]
-    for result, (draft, _, _) in zip(results, built):
-        apply_abstract(draft, result, abstracts)
-    keys = assign_keys([base_key(draft, result.url) for result, (draft, _, _) in zip(results, built)])
-    for result, (draft, origin, note), key in zip(results, built, keys):
+    drafts = [build_entry(result, config, accessed) for result in results]
+    for result, draft in zip(results, drafts):
+        apply_abstract(draft, result, bibtex == "abstracts")
+    keys = assign_keys([base_key(draft, result.url) for result, draft in zip(results, drafts)])
+    for result, draft, key in zip(results, drafts, keys):
         result.bibtex = BibEntry(key=key, entry_type=draft.entry_type, text=render_entry(draft, key),
-                                 origin=origin, note=note)
+                                 origin=draft.origin, note=draft.note)

@@ -1,194 +1,62 @@
 """Common interface of every search source."""
 from __future__ import annotations
 
-import html
-import re
 from abc import ABC, abstractmethod
-from typing import Any
+from collections.abc import Iterable
+from dataclasses import replace
+from typing import Any, Literal
 
 from webminisearch._net import USER_AGENT, HttpError, Throttle, get, get_json
 from webminisearch.config import SearchConfig
-from webminisearch.models import AiAnswer, SearchHit
+from webminisearch.models import ResultList, SearchHit
 
-SNIPPET_MAX_CHARS = 500
-_INLINE_TAG_RE = re.compile(r"</?(?:span|b|i|em|strong|sup|sub|a|mark|u)(?:\s[^>]*)?>", re.IGNORECASE)
-_TAG_RE = re.compile(r"<[^>]+>")
-_SPACE_RE = re.compile(r"\s+")
-_TERM_RE = re.compile(r"[\w\-.]+", re.UNICODE)
+KeyState = Literal["none", "set", "optional_missing", "required_missing"]
+"""State of a source's API key: it takes none, it is set, or it is missing."""
 
-STOP_WORDS = frozenset(
-    "a an and are as at be but by for if in into is it no not of on or such "
-    "that the their then there these they this to was will with".split()
-)
-"""Lucene's English stop words, which Lucene-based APIs such as arXiv do not index."""
+KEY_NOTES: dict[str, str] = {
+    "none": "",
+    "set": "API key set",
+    "optional_missing": "no API key: optional, lower limits",
+    "required_missing": "API key required, not found",
+}
+"""The readable note of each :data:`KeyState`, for source lists and warnings."""
 
 
 class SourceError(RuntimeError):
     """A source could not produce a result list for a query."""
 
 
-def _single_line(text: str, max_chars: int | None) -> str:
-    text = _SPACE_RE.sub(" ", text).strip()
-    if max_chars is not None and len(text) > max_chars:
-        text = text[: max_chars - 1].rstrip() + "…"
-    return text
+def collect_unique(batches: Iterable[list[SearchHit]], limit: int) -> list[SearchHit]:
+    """Join the hits of successive requests, dropping repeated URLs, until ``limit`` are found.
 
-
-def plain_text(value: str | None, max_chars: int | None = None) -> str:
-    """Unescape entities and collapse whitespace in text that is not markup.
-
-    Angle brackets are kept, so a title such as ``<use>`` survives.
+    Pass a generator: the next request runs only when the earlier ones left
+    room in the list.
 
     Args:
-        value: Plain text, possibly with HTML entities.
-        max_chars: Clip to this many characters, ending with an ellipsis.
+        batches: Hit lists, best first.
+        limit: Hits wanted.
 
     Returns:
-        Single-line text.
+        At most ``limit`` hits, in batch order.
     """
-    return _single_line(html.unescape(value or ""), max_chars)
-
-
-def clean_text(value: str | None, max_chars: int | None = None) -> str:
-    """Strip markup, unescape entities and collapse whitespace.
-
-    Entities are decoded before tags are removed, because some APIs return
-    escaped markup (``&lt;b&gt;``). Inline tags vanish without a trace, so a
-    highlighted word stays attached to its neighbours; block tags become a space.
-    Use :func:`plain_text` for text that is not markup.
-
-    Args:
-        value: Text that may contain HTML or JATS tags.
-        max_chars: Clip to this many characters, ending with an ellipsis.
-
-    Returns:
-        Plain single-line text.
-    """
-    return _single_line(_TAG_RE.sub(" ", _INLINE_TAG_RE.sub("", html.unescape(value or ""))), max_chars)
-
-
-_ABSTRACT_HEADING_RE = re.compile(r"^abstract\s*[:.\-]?\s+", re.IGNORECASE)
-
-
-def abstract_text(value: str | None) -> str:
-    """Return a whole abstract as plain single-line text.
-
-    Markup is stripped as :func:`clean_text` does, without clipping, and a
-    leading "Abstract" heading (Crossref deposits ``<jats:title>Abstract</jats:title>``)
-    is dropped.
-
-    Args:
-        value: Abstract text, possibly with HTML or JATS markup.
-
-    Returns:
-        The abstract, or ``""``.
-    """
-    return _ABSTRACT_HEADING_RE.sub("", clean_text(value))
-
-
-def fact_snippet(facts: list[str], text: str | None) -> str:
-    """Build a snippet that opens with short facts in brackets, then the text.
-
-    Args:
-        facts: Facts such as ``12 votes``; empty strings are skipped.
-        text: The rest of the snippet, as plain text; strip markup first
-            with :func:`clean_text`.
-
-    Returns:
-        ``[fact, fact] text``, clipped to :data:`SNIPPET_MAX_CHARS`; without
-        facts, just the text.
-    """
-    header = ", ".join(f for f in facts if f)
-    body = plain_text(text)
-    return _single_line(f"[{header}] {body}" if header else body, SNIPPET_MAX_CHARS)
-
-
-def query_words(query: str) -> list[str]:
-    """Split free text into words, dropping punctuation and query syntax.
-
-    Args:
-        query: Free-text query.
-
-    Returns:
-        Words made of letters, digits, hyphens and dots, in query order.
-    """
-    return _TERM_RE.findall(query)
-
-
-def query_terms(query: str) -> list[str]:
-    """Return the words of a query worth matching one by one.
-
-    Args:
-        query: Free-text query.
-
-    Returns:
-        The words without :data:`STOP_WORDS`, or every word when the query
-        has nothing else (``to be or not``).
-    """
-    words = query_words(query)
-    return [w for w in words if w.lower() not in STOP_WORDS] or words
-
-
-def parse_year(value: Any) -> int | None:
-    """Read a four-digit year from an int or a date-like string.
-
-    Args:
-        value: An int year, or a string starting with ``YYYY``.
-
-    Returns:
-        The year, or ``None``.
-    """
-    if isinstance(value, int):
-        return value if value > 0 else None
-    if isinstance(value, str) and re.match(r"^\d{4}", value):
-        return int(value[:4])
-    return None
-
-
-_CHALLENGE_MARKERS = (
-    "captcha", "complete this challenge", "complete the following challenge",
-    "unusual traffic", "are you a robot", "verifying your request", "bots use duckduckgo",
-)
-
-
-def raise_unreadable_page(page: str) -> None:
-    """Explain why a scraped results page yielded no hits.
-
-    A real web query practically never has zero hits, so an empty first page
-    is either a bot challenge or a page layout the parser no longer knows.
-
-    Args:
-        page: The page body.
-
-    Raises:
-        SourceError: Always, naming the likely cause.
-    """
-    lowered = page.lower()
-    if any(marker in lowered for marker in _CHALLENGE_MARKERS):
-        raise SourceError("blocked by a bot challenge (captcha)")
-    raise SourceError("no results could be read from the page (blocked, or the page layout changed)")
-
-
-def parse_count(value: Any) -> int | None:
-    """Read a non-negative count, such as a citation count.
-
-    Args:
-        value: An int, or a string of digits.
-
-    Returns:
-        The count, or ``None`` when the source gave none.
-    """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value if value >= 0 else None
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
-    return None
+    hits: list[SearchHit] = []
+    seen: set[str] = set()
+    for batch in batches:
+        for hit in batch:
+            if hit.url not in seen:
+                seen.add(hit.url)
+                hits.append(hit)
+        if len(hits) >= limit:
+            break
+    return hits[:limit]
 
 
 class Source(ABC):
     """A search backend that turns a query into a ranked list of hits.
+
+    Every request goes through :meth:`_get` or :meth:`_get_json`, which hold
+    the source's throttle for that request alone, so a source that makes two
+    requests per query spaces them too, whoever calls it.
 
     Attributes:
         name: Name used to select the source.
@@ -199,6 +67,8 @@ class Source(ABC):
         key_field: :class:`SearchConfig` field holding the source's API key.
         key_required: Whether the source cannot work without that key.
         min_interval: Seconds between requests the source asks for.
+        keyed_interval: Seconds between requests once the API key is set,
+            when the key raises the rate limit; ``None`` keeps ``min_interval``.
         min_retries: Retries the source asks for, whatever ``max_retries`` says.
         keeps_all_results: Keep every hit even beyond ``max_results``, for
             sources whose hits are already paid for in full.
@@ -214,6 +84,7 @@ class Source(ABC):
     key_field: str | None = None
     key_required: bool = False
     min_interval: float = 0.0
+    keyed_interval: float | None = None
     min_retries: int = 0
     keeps_all_results: bool = False
     default_weight: float = 1.0
@@ -221,10 +92,6 @@ class Source(ABC):
 
     def __init__(self) -> None:
         self.throttle = Throttle(self.min_interval)
-
-    def unavailable_reason(self) -> str | None:
-        """Return why the source cannot be used, or ``None`` when it can."""
-        return None
 
     @abstractmethod
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
@@ -236,44 +103,99 @@ class Source(ABC):
             config: Search settings, API keys included.
 
         Returns:
-            Hits in the source's own order; source, query and rank are filled
-            in by the caller.
+            Hits in the source's own order, without source, query or rank;
+            :meth:`run` fills those in.
 
         Raises:
             SourceError: When the source refuses or fails the request.
         """
 
-    def search_with_answer(
-        self, query: str, max_results: int, config: SearchConfig
-    ) -> tuple[list[SearchHit], AiAnswer | None]:
-        """Run one query, also returning a written answer when the source produces one.
+    def run(self, query: str, max_results: int, config: SearchConfig) -> ResultList:
+        """Run one query and return its ranked list, ready for fusion.
+
+        The hits are cut to ``max_results`` (unless ``keeps_all_results``)
+        and carry the source name, the query and their 1-based rank.
 
         Args:
             query: The query text.
-            max_results: Maximum number of hits to return.
+            max_results: Maximum number of hits to keep.
             config: Search settings, API keys included.
 
         Returns:
-            The hits as :meth:`search` returns them, and the answer or ``None``.
+            The list, with the written answer of an AI source.
+
+        Raises:
+            SourceError: When the source refuses or fails the request.
         """
-        return self.search(query, max_results, config), None
+        found = self._results(query, max_results, config)
+        kept = found.hits if self.keeps_all_results else found.hits[:max_results]
+        found.hits = [replace(hit, source=self.name, query=query, rank=position)
+                      for position, hit in enumerate(kept, start=1)]
+        found.kind = self.kind
+        return found
+
+    def _results(self, query: str, max_results: int, config: SearchConfig) -> ResultList:
+        """Collect the raw list; a source that also writes an answer overrides this."""
+        return ResultList(query=query, source=self.name, hits=self.search(query, max_results, config))
+
+    def api_key(self, config: SearchConfig) -> str | None:
+        """Return the source's API key, or ``None`` when it takes none or none is set."""
+        return getattr(config, self.key_field) if self.key_field else None
+
+    def key_state(self, config: SearchConfig) -> KeyState:
+        """Return the state of the source's API key; :data:`KEY_NOTES` says it in words."""
+        if not self.key_field:
+            return "none"
+        if self.api_key(config):
+            return "set"
+        return "required_missing" if self.key_required else "optional_missing"
+
+    def usable(self, config: SearchConfig) -> bool:
+        """Return whether a search can use the source: its API key is set when it needs one."""
+        return self.key_state(config) != "required_missing"
+
+    def weight(self, config: SearchConfig) -> float:
+        """Return the fusion weight in use: ``source_weights``, else ``default_weight``."""
+        return config.source_weights.get(self.name, self.default_weight)
+
+    def interval(self, config: SearchConfig) -> float:
+        """Return the seconds between requests: ``keyed_interval`` when the key is set, else ``min_interval``."""
+        if self.keyed_interval is not None and self.api_key(config):
+            return self.keyed_interval
+        return self.min_interval
 
     def retries(self, config: SearchConfig) -> int:
         """Return the retries to use: the configured ones, but never fewer than the source requires."""
         return max(config.max_retries, self.min_retries)
 
     def _get_json(self, url: str, params: dict[str, Any], config: SearchConfig,
-                  headers: dict[str, str] | None = None) -> Any:
-        try:
-            return get_json(url, params, headers=headers, timeout=config.timeout,
-                            max_retries=self.retries(config))
-        except HttpError as exc:
-            raise SourceError(str(exc)) from exc
+                  headers: dict[str, str] | None = None) -> dict[str, Any]:
+        """GET a JSON API inside the throttle.
+
+        Raises:
+            SourceError: On a failed request, or an answer that is not a JSON object.
+        """
+        with self.throttle.hold(self.interval(config)):
+            try:
+                data = get_json(url, params, headers=headers, timeout=config.timeout,
+                                max_retries=self.retries(config))
+            except HttpError as exc:
+                raise SourceError(str(exc)) from exc
+        if not isinstance(data, dict):
+            kind = "null" if data is None else type(data).__name__
+            raise SourceError(f"unexpected response: JSON {kind} instead of an object")
+        return data
 
     def _get(self, url: str, params: dict[str, Any], config: SearchConfig,
              user_agent: str = USER_AGENT) -> bytes:
-        try:
-            return get(url, params, timeout=config.timeout, max_retries=self.retries(config),
-                       user_agent=user_agent)
-        except HttpError as exc:
-            raise SourceError(str(exc)) from exc
+        """GET a page or feed inside the throttle.
+
+        Raises:
+            SourceError: On a failed request.
+        """
+        with self.throttle.hold(self.interval(config)):
+            try:
+                return get(url, params, timeout=config.timeout, max_retries=self.retries(config),
+                           user_agent=user_agent)
+            except HttpError as exc:
+                raise SourceError(str(exc)) from exc

@@ -6,14 +6,8 @@ from typing import Any
 from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_arxiv_id, normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import (
-    SNIPPET_MAX_CHARS,
-    Source,
-    abstract_text,
-    clean_text,
-    parse_count,
-    parse_year,
-)
+from webminisearch.sources.base import Source
+from webminisearch.text import abstract_fields, parse_count, parse_year, plain_text
 
 _FIELDS = "title,url,abstract,year,venue,authors,externalIds,citationCount"
 
@@ -32,10 +26,9 @@ def parse_semantic_scholar(data: Any) -> list[SearchHit]:
         external = paper.get("externalIds") or {}
         paper_id = paper.get("paperId", "")
         hits.append(SearchHit(
-            title=clean_text(paper.get("title")),
+            title=plain_text(paper.get("title")),
             url=paper.get("url") or f"https://www.semanticscholar.org/paper/{paper_id}",
-            snippet=clean_text(paper.get("abstract"), SNIPPET_MAX_CHARS),
-            abstract=abstract_text(paper.get("abstract")),
+            **abstract_fields(paper.get("abstract"), markup=False),
             doi=normalize_doi(external.get("DOI")),
             arxiv_id=normalize_arxiv_id(external.get("ArXiv")),
             authors=[a.get("name", "") for a in paper.get("authors") or [] if a.get("name")],
@@ -63,7 +56,8 @@ class SemanticScholarSource(Source):
     min_retries = 3
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
-        headers = {"x-api-key": config.semantic_scholar_api_key} if config.semantic_scholar_api_key else None
+        key = self.api_key(config)
+        headers = {"x-api-key": key} if key else None
         data = self._get_json(
             "https://api.semanticscholar.org/graph/v1/paper/search",
             {"query": query, "limit": max_results, "fields": _FIELDS},

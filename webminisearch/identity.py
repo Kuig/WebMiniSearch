@@ -12,7 +12,9 @@ import urllib.parse
 
 from webminisearch.models import SearchHit
 
-_DOI_HOSTS = frozenset({"doi.org", "dx.doi.org"})
+DOI_RESOLVER_HOSTS = frozenset({"doi.org", "dx.doi.org"})
+"""Hosts of DOI resolver links, as :func:`host` returns them."""
+
 _ARXIV_HOSTS = frozenset({"arxiv.org", "export.arxiv.org"})
 _DOI_RE = re.compile(r"10\.\d{4,9}/\S+", re.IGNORECASE)
 _ARXIV_DOI_RE = re.compile(r"^10\.48550/arxiv\.(.+)$", re.IGNORECASE)
@@ -23,6 +25,9 @@ _TRACKING_PARAMS = frozenset({
     "fbclid", "gclid", "dclid", "msclkid", "yclid", "mc_cid", "mc_eid", "_ga", "igshid", "ref_src",
 })
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+# Escapes that stand for a character with a meaning in a URL: decoding them
+# would turn "/a%3Fb=1" into "/a?b=1", another URL.
+_RESERVED_ESCAPE_RE = re.compile(r"(%(?:2F|3F|23))", re.IGNORECASE)
 
 
 def normalize_doi(value: str | None) -> str | None:
@@ -58,12 +63,24 @@ def normalize_arxiv_id(value: str | None) -> str | None:
 
 
 def _host(parsed: urllib.parse.SplitResult) -> str:
-    host = (parsed.hostname or "").lower()
-    if host.startswith("www."):
-        host = host[4:]
-    if host.endswith(".wikipedia.org"):
-        host = host.replace(".m.wikipedia.org", ".wikipedia.org")
-    return host
+    name = (parsed.hostname or "").lower()
+    if name.startswith("www."):
+        name = name[4:]
+    if name.endswith(".wikipedia.org"):
+        name = name.replace(".m.wikipedia.org", ".wikipedia.org")
+    return name
+
+
+def host(url: str) -> str:
+    """Return a URL's host for comparison: lowercase, without ``www.``, Wikipedia's mobile host made desktop.
+
+    Args:
+        url: Any URL.
+
+    Returns:
+        The host, or ``""`` when the URL has none.
+    """
+    return _host(urllib.parse.urlsplit(url.strip()))
 
 
 def doi_from_url(url: str) -> str | None:
@@ -76,7 +93,7 @@ def doi_from_url(url: str) -> str | None:
         The DOI, or ``None`` when the URL is not a resolver link.
     """
     parsed = urllib.parse.urlsplit(url.strip())
-    if _host(parsed) not in _DOI_HOSTS:
+    if _host(parsed) not in DOI_RESOLVER_HOSTS:
         return None
     return normalize_doi(parsed.path.lstrip("/"))
 
@@ -159,7 +176,8 @@ def normalize_url(url: str) -> str:
 
     The scheme, ``www.``, Wikipedia's mobile host, default ports, fragments,
     trailing slashes and tracking parameters are dropped; the path is
-    percent-decoded and the remaining parameters are sorted.
+    percent-decoded, except for the escapes of ``/``, ``?`` and ``#``, and
+    the remaining parameters are sorted.
 
     Args:
         url: Any URL.
@@ -175,7 +193,10 @@ def normalize_url(url: str) -> str:
         port = None
     if port and port != _DEFAULT_PORTS.get(parsed.scheme.lower()):
         host = f"{host}:{port}"
-    path = urllib.parse.unquote(parsed.path).rstrip("/")
+    path = "".join(
+        part.upper() if _RESERVED_ESCAPE_RE.fullmatch(part) else urllib.parse.unquote(part)
+        for part in _RESERVED_ESCAPE_RE.split(parsed.path)
+    ).rstrip("/")
     params = sorted(
         (k, v)
         for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)

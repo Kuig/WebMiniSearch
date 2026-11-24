@@ -11,6 +11,7 @@ from webminisearch.identity import (
     doi_from_path,
     doi_from_url,
     hit_identifiers,
+    host,
     normalize_arxiv_id,
     normalize_doi,
     normalize_url,
@@ -37,6 +38,16 @@ class NormalizeUrlTest(unittest.TestCase):
     def test_percent_encoding_and_default_port(self) -> None:
         self.assertEqual(normalize_url("https://example.org:443/caf%C3%A9"), "example.org/café")
         self.assertEqual(normalize_url("https://example.org:8443/x"), "example.org:8443/x")
+
+    def test_escaped_reserved_characters_stay_escaped(self) -> None:
+        self.assertEqual(normalize_url("https://x.org/a%3fb=1"), "x.org/a%3Fb=1")
+        self.assertNotEqual(normalize_url("https://x.org/a%3Fb=1"), normalize_url("https://x.org/a?b=1"))
+        self.assertEqual(normalize_url("https://x.org/a%2Fb%20c%23d"), "x.org/a%2Fb c%23d")
+
+    def test_host(self) -> None:
+        self.assertEqual(host("https://WWW.Example.org/x"), "example.org")
+        self.assertEqual(host("https://en.m.wikipedia.org/wiki/X"), "en.wikipedia.org")
+        self.assertEqual(host("not a url"), "")
 
 
 class DoiAndArxivTest(unittest.TestCase):

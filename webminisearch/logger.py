@@ -8,9 +8,18 @@ Usage:
     log_success("Operation complete")   # same format, writes to stderr
     set_backend("streamlit")
     log_success("Operation complete")   # compact HTML via st.markdown
+
+Worker threads that a backend cannot write from (Streamlit draws only from
+the script's own thread) wrap their work in :func:`collect`, and the main
+thread passes the records to :func:`replay`.
 """
 from __future__ import annotations
+import html
+import io
 import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Callable, NamedTuple
 
 
@@ -72,9 +81,10 @@ def set_backend(backend: str) -> None:
         import streamlit as st
 
         def _st_emit(emoji: str, msg: str, color: str) -> None:
+            # Messages carry queries and server answers: they are text, never markup.
             st.markdown(
                 f'<div style="color:{color};font-family:monospace;'
-                f'line-height:1.4;margin:2px 0">{emoji} {msg}</div>',
+                f'line-height:1.4;margin:2px 0">{emoji} {html.escape(msg)}</div>',
                 unsafe_allow_html=True,
             )
 
@@ -91,9 +101,56 @@ def set_backend(backend: str) -> None:
 
 # ── Generic dispatcher ─────────────────────────────────────────────────────────
 
+_local = threading.local()
+
+
 def _log(level: str, msg: str) -> None:
+    records = getattr(_local, "records", None)
+    if records is not None:
+        records.append((level, msg))
+        return
     lvl = _LEVELS[level]
     _emit(lvl.emoji, msg, lvl.color)
+
+
+@contextmanager
+def collect() -> Iterator[list[tuple[str, str]]]:
+    """Hold back the messages this thread logs, to replay them from another one.
+
+    Yields:
+        The list the messages are appended to, as ``(level, message)`` pairs.
+    """
+    records: list[tuple[str, str]] = []
+    previous = getattr(_local, "records", None)
+    _local.records = records
+    try:
+        yield records
+    finally:
+        _local.records = previous
+
+
+def replay(records: list[tuple[str, str]]) -> None:
+    """Log messages held back by :func:`collect`, in their order.
+
+    Args:
+        records: The ``(level, message)`` pairs.
+    """
+    for level, msg in records:
+        _log(level, msg)
+
+
+def ensure_utf8_streams() -> None:
+    """Re-open stdout and stderr as UTF-8, since a Windows console's code page cannot encode emoji.
+
+    Called by the entry points, which own the process; importing the package
+    leaves the streams alone.
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if stream and getattr(stream, "encoding", None) and stream.encoding.lower() != "utf-8" \
+                and hasattr(stream, "buffer"):
+            setattr(sys, name, io.TextIOWrapper(stream.buffer, encoding="utf-8", errors="replace",
+                                                line_buffering=True))
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────

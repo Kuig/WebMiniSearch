@@ -5,7 +5,9 @@ from typing import Any
 
 from webminisearch.config import SearchConfig
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, SourceError, plain_text
+from webminisearch.sources.base import Source
+from webminisearch.sources.wikipedia import raise_mediawiki_error
+from webminisearch.text import SNIPPET_MAX_CHARS, plain_text
 
 
 def _first(terms: dict[str, Any], name: str) -> str:
@@ -29,9 +31,8 @@ def parse_wikidata(data: Any) -> list[SearchHit]:
     Raises:
         SourceError: When the API reports an error.
     """
-    if isinstance(data, dict) and "error" in data:
-        raise SourceError(f"Wikidata API error: {data['error'].get('info', data['error'])}")
-    pages = sorted((data.get("query") or {}).get("pages", []), key=lambda p: p.get("index", 0))
+    raise_mediawiki_error(data, "Wikidata")
+    pages = sorted((data.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 0))
     hits: list[SearchHit] = []
     for page in pages:
         item_id = page.get("title", "")
@@ -46,7 +47,7 @@ def parse_wikidata(data: Any) -> list[SearchHit]:
 
 
 class WikidataSource(Source):
-    """Wikidata items, labelled in the language set by ``wikipedia_language``.
+    """Wikidata items, labelled in the language set by ``wikimedia_language``.
 
     The full-text search matches labels, aliases and descriptions, so a
     descriptive query (``programming language Guido van Rossum``) finds the
@@ -65,7 +66,7 @@ class WikidataSource(Source):
             {
                 "action": "query", "generator": "search", "gsrsearch": query, "gsrlimit": max_results,
                 "prop": "entityterms", "wbetterms": "label|description",
-                "wbetlanguage": config.wikipedia_language, "format": "json", "formatversion": 2,
+                "wbetlanguage": config.wikimedia_language, "format": "json", "formatversion": 2,
             },
             config,
         )

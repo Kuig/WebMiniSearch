@@ -3,51 +3,59 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import pandas as pd
 import streamlit as st
 
 from webminisearch import ai_client, engine, logger
 from webminisearch.ai_client import prepare_ai_process
-from webminisearch.config import SAFESEARCH_LEVELS, SearchConfig, config_path
+from webminisearch.bibtex import BIBTEX_MODES
+from webminisearch.config import SAFESEARCH_LEVELS, SETTING_BOUNDS, WEIGHT_BOUNDS, SearchConfig, config_path
 from webminisearch.models import SearchReport, SourceInfo
-from webminisearch.render import bibtex_caption, format_ranks, render_bibtex, render_markdown
-from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources
+from webminisearch.render import (
+    bibtex_caption,
+    escape_markdown,
+    failure_lines,
+    format_ranks,
+    metadata_parts,
+    render_bibtex,
+    render_json,
+    render_markdown,
+)
+from webminisearch.sources import GROUPS, list_sources
 
 logger.set_backend("streamlit")
 prepare_ai_process()
 st.set_page_config(page_title="WebMiniSearch", page_icon=":material/travel_explore:", layout="wide")
 
-
-def _default_sources(config: SearchConfig, available: list[str]) -> list[str]:
-    try:
-        names = [s.name for s in resolve_sources(config.default_sources)]
-    except ValueError:
-        return []
-    return [n for n in names if n in available]
-
-
 _SETTING_FIELDS = ("max_results", "rrf_k", "timeout", "max_retries", "max_workers",
-                   "region", "safesearch", "wikipedia_language", "stackexchange_site",
+                   "duckduckgo_region", "duckduckgo_safesearch", "wikimedia_language", "stackexchange_site",
                    "google_ai_model", "google_ai_timeout")
 """Settings edited by one sidebar widget each, under a session-state key of the same name."""
 
+_BIBTEX_LABELS = {"off": "No BibTeX", "entries": "BibTeX", "abstracts": "BibTeX with abstracts"}
 
-def _sidebar_config(base: SearchConfig, available: list[str]) -> SearchConfig:
+
+def _load_config() -> tuple[SearchConfig, str | None]:
+    """Load the settings; a broken file falls back to the defaults, with the reason to show."""
+    try:
+        return SearchConfig.load(), None
+    except Exception as exc:
+        return SearchConfig(), engine.describe_error(exc)
+
+
+def _sidebar_config(base: SearchConfig, infos: list[SourceInfo]) -> SearchConfig:
     """Build the configuration the sidebar describes, used both to search and to save.
 
     A weight equal to its source's default is left out, and weights of sources
-    not available here are kept from the loaded configuration.
+    this version does not know are kept from the loaded configuration.
     """
+    defaults = {info.name: info.default_weight for info in infos}
     weights = dict(base.source_weights)
-    for name in available:
+    for name in defaults:
         weights[name] = float(st.session_state[f"weight_{name}"])
     return replace(
         base,
         default_sources=list(st.session_state.sources),
-        source_weights={
-            name: w for name, w in weights.items()
-            if name not in SOURCES or w != SOURCES[name].default_weight
-        },
+        source_weights={name: w for name, w in weights.items() if w != defaults.get(name)},
         **{name: st.session_state[name] for name in _SETTING_FIELDS},
     )
 
@@ -62,7 +70,7 @@ def _google_models() -> tuple[list[str], str | None]:
     try:
         return ai_client.list_google_models(), None
     except Exception as exc:
-        return [], f"{type(exc).__name__}: {exc}"
+        return [], engine.describe_error(exc)
 
 
 def _model_options(listed: list[str], current: str) -> list[str]:
@@ -70,9 +78,9 @@ def _model_options(listed: list[str], current: str) -> list[str]:
     return listed if current in listed else [current, *listed]
 
 
-def _select_group(group: str, available: list[str]) -> None:
-    """Replace the selected sources with the available members of a group."""
-    st.session_state.sources = [name for name in GROUPS[group] if name in available]
+def _select_group(group: str, usable: list[str]) -> None:
+    """Replace the selected sources with the usable members of a group."""
+    st.session_state.sources = [name for name in GROUPS[group] if name in usable]
 
 
 def _source_label(info: SourceInfo) -> str:
@@ -84,8 +92,13 @@ def _source_label(info: SourceInfo) -> str:
     return f"{info.name} ({'; '.join(details)})" if details else info.name
 
 
-def _global_table(report: SearchReport) -> pd.DataFrame:
-    return pd.DataFrame([
+def _bounds(name: str) -> dict[str, int]:
+    low, high = SETTING_BOUNDS[name]
+    return {"min_value": low, "max_value": high}
+
+
+def _global_table(report: SearchReport) -> list[dict]:
+    return [
         {
             "rank": r.global_rank,
             "title": r.title,
@@ -94,22 +107,22 @@ def _global_table(report: SearchReport) -> pd.DataFrame:
             "lists": f"{r.appearances}/{report.lists_ok}",
             "citations": r.citation_count,
             "sources": r.sources,
-            "ranks": format_ranks(r, report.queries),
+            "ranks": format_ranks(r, report),
         }
         for r in report.results
-    ])
+    ]
 
 
-def _query_table(report: SearchReport, query: str) -> pd.DataFrame:
+def _query_table(report: SearchReport, query: str) -> list[dict]:
     rows = []
     for r in report.results:
-        ranking = next((q for q in r.per_query if q.query == query), None)
+        ranking = r.ranking_for(query)
         if ranking is None:
             continue
         row = {"rank": ranking.fused_rank, "title": r.title, "url": r.url, "score": ranking.score}
         row.update({source: ranking.source_ranks.get(source) for source in report.sources})
         rows.append(row)
-    return pd.DataFrame(rows).sort_values("rank") if rows else pd.DataFrame()
+    return sorted(rows, key=lambda row: row["rank"])
 
 
 _COLUMNS = {
@@ -123,53 +136,57 @@ _COLUMNS = {
     "ranks": st.column_config.TextColumn("Ranks per query and source", width="large"),
 }
 
-config = SearchConfig.load()
+config, config_error = _load_config()
 infos = list_sources(config)
 info_by_name = {i.name: i for i in infos}
-available = [i.name for i in infos if i.available]
+usable = [i.name for i in infos if i.usable]
 
 st.session_state.setdefault("report", None)
 st.session_state.setdefault("error", None)
 st.session_state.setdefault("queries", "")
-st.session_state.setdefault("include_bibtex", False)
-st.session_state.setdefault("include_abstracts", False)
-st.session_state.setdefault("sources", _default_sources(config, available))
+st.session_state.setdefault("bibtex", "off")
+st.session_state.setdefault("sources", [i.name for i in infos if i.in_default and i.usable])
 for field_name in _SETTING_FIELDS:
     st.session_state.setdefault(field_name, getattr(config, field_name))
-for name in available:
-    st.session_state.setdefault(f"weight_{name}", float(config.source_weights.get(name, SOURCES[name].default_weight)))
+for info in infos:
+    st.session_state.setdefault(f"weight_{info.name}", float(info.weight))
 
 with st.sidebar:
     st.header("Settings")
+    if config_error:
+        st.error(f"Settings could not be loaded, the defaults are in use: {config_error}. "
+                 f"Saving will overwrite {config_path()}.")
     st.multiselect(
-        "Sources", options=available, format_func=lambda n: _source_label(info_by_name[n]), key="sources",
-        help="Each source is queried with every query.",
+        "Sources", options=usable, format_func=lambda n: _source_label(info_by_name[n]), key="sources",
+        help="Each source is queried with every query. Sources whose required API key is missing are not listed.",
     )
     with st.container(horizontal=True):
         for group, members in GROUPS.items():
-            usable_members = [m for m in members if m in available]
+            usable_members = [m for m in members if m in usable]
             st.button(
-                group, key=f"group_{group}", on_click=_select_group, args=(group, available),
+                group, key=f"group_{group}", on_click=_select_group, args=(group, usable),
                 disabled=not usable_members,
-                help=f"Select {', '.join(usable_members) or 'no available source'}",
+                help=f"Select {', '.join(usable_members) or 'no usable source'}",
             )
-    st.number_input("Results per source and query", min_value=1, max_value=100, key="max_results")
+    st.number_input("Results per source and query", **_bounds("max_results"), key="max_results")
     st.number_input(
-        "Fusion constant k", min_value=0, max_value=1000, key="rrf_k",
+        "Fusion constant k", **_bounds("rrf_k"), key="rrf_k",
         help="Score = sum of weight / (k + rank). Larger k rewards agreement between lists; "
              "smaller k gives top positions more weight.",
     )
     with st.expander("Source weights"):
-        for name in available:
-            st.number_input(name, min_value=0.0, max_value=10.0, step=0.1, key=f"weight_{name}")
+        for info in infos:
+            st.number_input(info.name, min_value=WEIGHT_BOUNDS[0], max_value=WEIGHT_BOUNDS[1], step=0.1,
+                            key=f"weight_{info.name}")
     with st.expander("Network and region"):
-        st.number_input("Timeout (seconds)", min_value=1, max_value=600, key="timeout")
-        st.number_input("Retries", min_value=0, max_value=10, key="max_retries",
+        st.number_input("Timeout (seconds)", **_bounds("timeout"), key="timeout")
+        st.number_input("Retries", **_bounds("max_retries"), key="max_retries",
                         help="Retries on rate limits and server errors. Some sources require more and get them anyway.")
-        st.number_input("Parallel requests", min_value=1, max_value=64, key="max_workers")
-        st.text_input("Region", key="region", help="DuckDuckGo region, such as us-en, uk-en or it-it.")
-        st.segmented_control("Safe search", options=list(SAFESEARCH_LEVELS), required=True, key="safesearch")
-        st.text_input("Wikimedia language", key="wikipedia_language",
+        st.number_input("Parallel requests", **_bounds("max_workers"), key="max_workers")
+        st.text_input("DuckDuckGo region", key="duckduckgo_region", help="Such as us-en, uk-en or it-it.")
+        st.segmented_control("DuckDuckGo safe search", options=list(SAFESEARCH_LEVELS), required=True,
+                             key="duckduckgo_safesearch")
+        st.text_input("Wikimedia language", key="wikimedia_language",
                       help="Language of Wikipedia, Wiktionary and the Wikidata labels, such as en or it.")
         st.text_input("Stack Exchange site", key="stackexchange_site",
                       help="Site searched by stackexchange, such as stackoverflow, superuser or serverfault.")
@@ -186,26 +203,26 @@ with st.sidebar:
         if st.button("Refresh models", icon=":material/refresh:", key="refresh_models", type="tertiary"):
             _google_models.clear()
             st.rerun()
-        st.number_input("Gemini timeout (seconds)", min_value=1, max_value=600, key="google_ai_timeout")
+        st.number_input("Gemini timeout per attempt (seconds)", **_bounds("google_ai_timeout"),
+                        key="google_ai_timeout")
     if st.button("Save settings", icon=":material/save:", key="save_settings", width="stretch"):
         try:
-            to_save = _sidebar_config(config, available)
+            to_save = _sidebar_config(config, infos)
             to_save.validate()
             st.toast(f"Settings saved to {to_save.save(config_path())}", icon=":material/check:")
         except Exception as exc:
-            st.error(f"Settings not saved: {exc}")
+            st.error(f"Settings not saved: {engine.describe_error(exc)}")
 
 st.title("WebMiniSearch")
 st.text_area("Queries, one per line", key="queries", height=120,
              placeholder="retrieval augmented generation\nRAG survey")
-with st.container(horizontal=True):
-    st.checkbox("Include BibTeX", key="include_bibtex",
-                help="Build a BibTeX entry for every result: from the DOI's agency when a DOI is known, "
-                     "else from the sources' metadata, else from the title and URL. "
-                     "DOI lookups run one at a time, about one to four seconds each.")
-    st.checkbox("With abstracts", key="include_abstracts", disabled=not st.session_state.include_bibtex,
-                help="Put the abstract in each entry (registered with the DOI, else reported by a source), "
-                     "or the snippet as annote when there is none. Costs no extra request.")
+st.segmented_control(
+    "BibTeX", options=list(BIBTEX_MODES), format_func=_BIBTEX_LABELS.get, required=True, key="bibtex",
+    help="Build a BibTeX entry for every result: from the DOI's agency when a DOI is known, "
+         "else from the sources' metadata, else from the title and URL. DOI lookups run one at a time, "
+         "about one to four seconds each. With abstracts, each entry gets the abstract (registered with "
+         "the DOI, else reported by a source), or the snippet as annote, at no extra cost.",
+)
 
 if st.button("Search", type="primary", icon=":material/search:", key="search"):
     queries = [line for line in st.session_state.queries.splitlines() if line.strip()]
@@ -214,18 +231,16 @@ if st.button("Search", type="primary", icon=":material/search:", key="search"):
     elif not st.session_state.sources:
         st.session_state.report, st.session_state.error = None, "Select at least one source."
     else:
-        run_config = _sidebar_config(config, available)
+        run_config = _sidebar_config(config, infos)
         with st.status("Searching", expanded=False) as status:
             try:
-                with_bibtex = st.session_state.include_bibtex
                 st.session_state.report = engine.search(
-                    queries, run_config.default_sources, config=run_config, bibtex=with_bibtex,
-                    bibtex_abstracts=with_bibtex and st.session_state.include_abstracts,
+                    queries, run_config.default_sources, config=run_config, bibtex=st.session_state.bibtex,
                 )
                 st.session_state.error = None
                 status.update(label="Search complete", state="complete")
             except Exception as exc:
-                st.session_state.report, st.session_state.error = None, str(exc)
+                st.session_state.report, st.session_state.error = None, engine.describe_error(exc)
                 status.update(label="Search failed", state="error")
 
 if st.session_state.error:
@@ -239,13 +254,11 @@ if report is not None:
         st.metric("Queries", len(report.queries), border=True)
 
     if report.failures:
-        st.warning(
-            "\n".join(f"- `{f.source}` for `{f.query}`: {f.error}" for f in report.failures),
-            title=f"{len(report.failures)} request(s) failed; the other lists are still ranked",
-        )
+        st.warning("\n".join(failure_lines(report)),
+                   title=f"{len(report.failures)} request(s) failed; the other lists are still ranked")
 
     with st.container(horizontal=True):
-        st.download_button("Download JSON", report.to_json(), file_name="search_report.json",
+        st.download_button("Download JSON", render_json(report), file_name="search_report.json",
                            mime="application/json", icon=":material/download:", on_click="ignore")
         st.download_button("Download Markdown", render_markdown(report), file_name="search_report.md",
                            mime="text/markdown", icon=":material/download:", on_click="ignore")
@@ -254,7 +267,7 @@ if report is not None:
             st.download_button("Download BibTeX", bib_text, file_name="search_report.bib",
                                mime="application/x-bibtex", icon=":material/download:", on_click="ignore")
 
-    labels = ["Global ranking", *(f"q{i}: {q}" for i, q in enumerate(report.queries, start=1))]
+    labels = ["Global ranking", *(f"{report.query_label(q)}: {escape_markdown(q)}" for q in report.queries)]
     if report.answers:
         labels.append("AI answers")
     tabs = st.tabs(labels)
@@ -264,37 +277,34 @@ if report is not None:
                          alt="Results ranked over every query and source")
             st.subheader("Details")
             for r in report.results:
-                with st.expander(f"{r.global_rank}. {r.title}"):
-                    st.markdown(f"[{r.url}]({r.url})")
-                    citations = f"{r.citation_count} citations" if r.citation_count is not None else ""
-                    meta = [p for p in (", ".join(r.authors[:5]), r.venue, str(r.year) if r.year else "",
-                                        citations, f"DOI {r.doi}" if r.doi else "") if p]
+                with st.expander(f"{r.global_rank}. {escape_markdown(r.title)}"):
+                    st.markdown(f"[{escape_markdown(r.url)}]({r.url})")
+                    meta = metadata_parts(r, max_authors=5)
                     if meta:
-                        st.caption(" · ".join(meta))
+                        st.caption(escape_markdown(" · ".join(meta)))
                     if r.snippet:
                         st.text(r.snippet)
-                    st.caption(f"Score {r.score:.4f} · {format_ranks(r, report.queries)}")
+                    st.caption(escape_markdown(f"Score {r.score:.4f} · {format_ranks(r, report)}"))
                     if r.bibtex:
-                        st.caption(bibtex_caption(r.bibtex))
+                        st.caption(escape_markdown(bibtex_caption(r.bibtex)))
                         st.code(r.bibtex.text, language="latex")
         else:
             st.info("No results.")
     if report.answers:
         with tabs[-1]:
-            numbers = {q: i for i, q in enumerate(report.queries, start=1)}
             for answer in report.answers:
                 with st.container(border=True):
-                    st.subheader(f"q{numbers.get(answer.query, '?')}: {answer.query}")
+                    st.subheader(f"{report.query_label(answer.query) or '?'}: {escape_markdown(answer.query)}")
                     st.caption(answer.source)
                     st.markdown(answer.text or "_No answer text._")
                     if answer.search_suggestions:
                         st.html(answer.search_suggestions)
                     elif answer.search_queries:
-                        st.caption("Searched for: " + ", ".join(answer.search_queries))
+                        st.caption(escape_markdown("Searched for: " + ", ".join(answer.search_queries)))
     for tab, query in zip(tabs[1:1 + len(report.queries)], report.queries):
         with tab:
             table = _query_table(report, query)
-            if table.empty:
+            if not table:
                 st.info("No results for this query.")
             else:
                 source_columns = {s: st.column_config.NumberColumn(s, width="small") for s in report.sources}

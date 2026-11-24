@@ -4,7 +4,7 @@ from __future__ import annotations
 from webminisearch.config import SearchConfig
 from webminisearch.models import SourceInfo
 from webminisearch.sources.arxiv import ArxivSource
-from webminisearch.sources.base import Source, SourceError
+from webminisearch.sources.base import KEY_NOTES, Source, SourceError
 from webminisearch.sources.crossref import CrossrefSource
 from webminisearch.sources.duckduckgo import DuckDuckGoSource
 from webminisearch.sources.europe_pmc import EuropePmcSource
@@ -44,41 +44,47 @@ SOURCES: dict[str, Source] = {
 }
 """Every source by name. Instances are shared so their throttles apply process-wide."""
 
+
 GROUPS: dict[str, list[str]] = {
     **{kind: [name for name, s in SOURCES.items() if s.kind == kind]
        for kind in dict.fromkeys(s.kind for s in SOURCES.values())},
     "all": list(SOURCES),
 }
-"""Group names usable wherever a source name is accepted; unavailable members are skipped.
+"""Group names usable wherever a source name is accepted; members that are not usable are skipped.
 
 There is one group per source kind, named after it, in registry order, plus ``all``.
 """
 
 
-def resolve_sources(names: list[str]) -> list[Source]:
-    """Expand group names and validate source names.
+def _names(names: str | list[str]) -> list[str]:
+    return [names] if isinstance(names, str) else list(names)
+
+
+def resolve_sources(names: str | list[str], config: SearchConfig) -> list[Source]:
+    """Expand group names and check source names against the configuration.
 
     Args:
-        names: Source and group names, in the order to search them.
+        names: One source or group name, or several, in the order to search them.
+        config: Settings holding the API keys.
 
     Returns:
-        The sources, deduplicated, in order. Unavailable members of a group
-        are skipped.
+        The sources, deduplicated, in order. Members of a group that are not
+        usable (a required API key is missing) are skipped.
 
     Raises:
-        ValueError: On an unknown name, an unavailable source named
-            explicitly, or when nothing usable remains.
+        ValueError: On an unknown name, a source named explicitly that is not
+            usable, or when nothing usable remains.
     """
     resolved: list[Source] = []
-    for name in names:
+    for name in _names(names):
         key = name.strip().lower()
         if key in GROUPS:
-            members = [SOURCES[m] for m in GROUPS[key] if SOURCES[m].unavailable_reason() is None]
+            members = [SOURCES[m] for m in GROUPS[key] if SOURCES[m].usable(config)]
         elif key in SOURCES:
-            reason = SOURCES[key].unavailable_reason()
-            if reason:
-                raise ValueError(f"Source '{key}' is unavailable: {reason}")
-            members = [SOURCES[key]]
+            source = SOURCES[key]
+            if not source.usable(config):
+                raise ValueError(f"Source '{key}' needs an API key ({source.key_field}), which is not set")
+            members = [source]
         else:
             valid = ", ".join([*SOURCES, *GROUPS])
             raise ValueError(f"Unknown source '{name}'. Valid names: {valid}")
@@ -98,11 +104,11 @@ def _expand(names: list[str]) -> set[str]:
 
 
 def list_sources(config: SearchConfig | None = None, usable_only: bool = False) -> list[SourceInfo]:
-    """Describe every source, its availability and the state of its API key.
+    """Describe every source and the state of its API key.
 
     Args:
         config: Settings holding the API keys; ``None`` loads them.
-        usable_only: List only the sources a search would try now.
+        usable_only: List only the sources a search can use now.
 
     Returns:
         One entry per source, in registry order.
@@ -111,19 +117,8 @@ def list_sources(config: SearchConfig | None = None, usable_only: bool = False) 
     defaults = _expand(config.default_sources)
     infos: list[SourceInfo] = []
     for source in SOURCES.values():
-        reason = source.unavailable_reason()
-        key_set = bool(getattr(config, source.key_field)) if source.key_field else None
-        if reason:
-            note = reason
-        elif key_set is None:
-            note = ""
-        elif key_set:
-            note = "API key set"
-        elif source.key_required:
-            note = "API key required, not found"
-        else:
-            note = "no API key: optional, lower limits"
-        usable = reason is None and (key_set or not source.key_required)
+        state = source.key_state(config)
+        usable = source.usable(config)
         if usable_only and not usable:
             continue
         infos.append(SourceInfo(
@@ -131,14 +126,13 @@ def list_sources(config: SearchConfig | None = None, usable_only: bool = False) 
             kind=source.kind,
             description=source.description,
             upstream=source.upstream,
-            available=reason is None,
-            note=note,
+            note=KEY_NOTES[state],
             usable=usable,
             key_required=source.key_required,
-            key_set=key_set,
+            key_set=None if state == "none" else state == "set",
             billed=source.billed,
             default_weight=source.default_weight,
-            weight=config.source_weights.get(source.name, source.default_weight),
+            weight=source.weight(config),
             in_default=source.name in defaults,
             groups=[group for group, members in GROUPS.items() if source.name in members],
         ))
@@ -146,10 +140,7 @@ def list_sources(config: SearchConfig | None = None, usable_only: bool = False) 
 
 
 def usable_sources(config: SearchConfig | None = None) -> list[str]:
-    """Return the names of the sources a search would try now.
-
-    A source is usable when the installed packages support it and its API key
-    is set, if it needs one.
+    """Return the names of the sources a search can use now: their API key is set if they need one.
 
     Args:
         config: Settings holding the API keys; ``None`` loads them.

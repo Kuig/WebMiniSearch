@@ -41,6 +41,45 @@ class SearchHit:
 
 
 @dataclass
+class AiAnswer:
+    """The answer an AI source wrote for a query, grounded on its searches.
+
+    Attributes:
+        query: The query.
+        source: The AI source name.
+        text: The answer.
+        search_queries: The searches the model ran.
+        search_suggestions: HTML the search provider requires to be shown next
+            to the answer (Google's search suggestions), when it sent any.
+    """
+
+    query: str
+    source: str
+    text: str
+    search_queries: list[str] = field(default_factory=list)
+    search_suggestions: str | None = None
+
+
+@dataclass
+class ResultList:
+    """The ranked hits one source returned for one query.
+
+    Attributes:
+        query: The query.
+        source: The source name.
+        hits: Hits in source order, ranks starting at 1.
+        answer: The written answer, for AI sources.
+        kind: The source's kind, such as ``academic``.
+    """
+
+    query: str
+    source: str
+    hits: list[SearchHit] = field(default_factory=list)
+    answer: AiAnswer | None = None
+    kind: str = ""
+
+
+@dataclass
 class QueryRanking:
     """How one fused result placed for one query.
 
@@ -86,15 +125,18 @@ class RankedResult:
         key: Stable identity: ``doi:...``, ``arxiv:...`` or ``url:...``.
         global_rank: 1-based rank over every list of every query.
         score: Fusion score over every list.
-        title: Title from the best-ranked occurrence.
+        title: The first non-empty title in rank order, else the URL's domain.
         url: URL from the best-ranked occurrence.
         snippet: Snippet from the best-ranked occurrence, or the longest available.
         appearances: Number of (query, source) lists the result appears in.
         sources: Sources that returned it, in the order the search named them.
         per_query: Placement for each query where it appeared.
+        kinds: Kinds of those sources, such as ``academic``, in the same order.
         urls: Every distinct URL the occurrences pointed at.
-        doi: DOI, when any occurrence carried one.
-        arxiv_id: arXiv identifier, when any occurrence carried one.
+        doi: DOI, when any occurrence carried one; a published DOI is
+            preferred to arXiv's DataCite DOI (``10.48550/arxiv.*``).
+        arxiv_id: arXiv identifier, when any occurrence carried one or an
+            arXiv DOI.
         authors: Authors, from the first occurrence that listed them.
         year: Publication year, from the first occurrence that had it.
         venue: Venue, from the first occurrence that had it.
@@ -112,6 +154,7 @@ class RankedResult:
     appearances: int
     sources: list[str]
     per_query: list[QueryRanking]
+    kinds: list[str] = field(default_factory=list)
     urls: list[str] = field(default_factory=list)
     doi: str | None = None
     arxiv_id: str | None = None
@@ -122,25 +165,16 @@ class RankedResult:
     abstract: str = ""
     bibtex: BibEntry | None = None
 
+    def ranking_for(self, query: str) -> QueryRanking | None:
+        """Return the result's placement for a query, or ``None`` when it did not appear there.
 
-@dataclass
-class AiAnswer:
-    """The answer an AI source wrote for a query, grounded on its searches.
+        Args:
+            query: One of the report's queries.
 
-    Attributes:
-        query: The query.
-        source: The AI source name.
-        text: The answer.
-        search_queries: The searches the model ran.
-        search_suggestions: HTML the search provider requires to be shown next
-            to the answer (Google's search suggestions), when it sent any.
-    """
-
-    query: str
-    source: str
-    text: str
-    search_queries: list[str] = field(default_factory=list)
-    search_suggestions: str | None = None
+        Returns:
+            The matching :class:`QueryRanking`, or ``None``.
+        """
+        return next((ranking for ranking in self.per_query if ranking.query == query), None)
 
 
 @dataclass
@@ -169,13 +203,12 @@ class SourceInfo:
         description: What the source searches.
         upstream: Where the results really come from, for web engines that
             resell another index (for example DuckDuckGo serves Bing results).
-        available: Whether the installed packages support the source. It can
-            still lack a required API key: see ``usable``.
-        note: Why it is unavailable, or the state of its API key, for people.
-        usable: Whether a search will try it now: available, and its API key
-            set when it needs one.
+        note: The state of its API key, for people; ``""`` when it takes no key.
+        usable: Whether a search can use it now: its API key is set when it
+            needs one. A group skips the sources that are not usable.
         key_required: Whether it cannot work without an API key.
-        key_set: Whether its API key is set; ``None`` when it takes no key.
+        key_set: Whether its API key is set, as the client that sends it
+            finds it; ``None`` when it takes no key.
         billed: Whether every query is a paid call.
         default_weight: Its own fusion weight.
         weight: The fusion weight a search uses: ``source_weights`` or the default.
@@ -187,7 +220,6 @@ class SourceInfo:
     kind: str
     description: str
     upstream: str
-    available: bool
     note: str = ""
     usable: bool = False
     key_required: bool = False
@@ -224,6 +256,17 @@ class SearchReport:
     rrf_k: int
     max_results: int
     answers: list[AiAnswer] = field(default_factory=list)
+
+    def query_label(self, query: str) -> str:
+        """Return the short label of a query, ``q1`` for the first one.
+
+        Args:
+            query: One of the report's queries.
+
+        Returns:
+            The label, or ``""`` for a query the report does not hold.
+        """
+        return f"q{self.queries.index(query) + 1}" if query in self.queries else ""
 
     def to_dict(self) -> dict:
         """Return the report as plain JSON-serialisable data."""

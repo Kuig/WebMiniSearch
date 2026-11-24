@@ -9,30 +9,10 @@ top positions more weight.
 """
 from __future__ import annotations
 
-import urllib.parse
-from dataclasses import dataclass, field
-
-from webminisearch.identity import hit_identifiers
-from webminisearch.models import AiAnswer, QueryRanking, RankedResult, SearchHit
+from webminisearch.identity import arxiv_id_from_doi, hit_identifiers, host
+from webminisearch.models import QueryRanking, RankedResult, ResultList, SearchHit
 
 _KEY_PRIORITY = ("doi:", "arxiv:", "url:")
-
-
-@dataclass
-class ResultList:
-    """The ranked hits one source returned for one query.
-
-    Attributes:
-        query: The query.
-        source: The source name.
-        hits: Hits in source order, ranks starting at 1.
-        answer: The written answer, for AI sources.
-    """
-
-    query: str
-    source: str
-    hits: list[SearchHit] = field(default_factory=list)
-    answer: AiAnswer | None = None
 
 
 class _UnionFind:
@@ -79,40 +59,34 @@ def _group_hits(lists: list[ResultList]) -> dict[str, list[tuple[int, SearchHit]
     return groups
 
 
+def _is_arxiv_doi(identifier: str) -> bool:
+    return arxiv_id_from_doi(identifier.removeprefix("doi:")) is not None
+
+
 def _canonical_key(occurrences: list[tuple[int, SearchHit]]) -> str:
+    """Pick the strongest identifier; among DOIs a published one beats arXiv's DataCite DOI."""
     ids = {i for index, hit in occurrences for i in _identifiers(hit, index)}
     for prefix in _KEY_PRIORITY:
-        matching = sorted(i for i in ids if i.startswith(prefix))
+        matching = sorted((i for i in ids if i.startswith(prefix)), key=lambda i: (_is_arxiv_doi(i), i))
         if matching:
             return matching[0]
     return min(ids)
-
-
-def _domain(url: str) -> str:
-    host = urllib.parse.urlsplit(url).hostname or ""
-    return host.removeprefix("www.") or url
 
 
 def _first(values: list) -> object:
     return next((v for v in values if v), None)
 
 
-def _merge(
-    key: str,
+def _query_rankings(
     occurrences: list[tuple[int, SearchHit]],
     lists: list[ResultList],
     queries: list[str],
     source_order: list[str],
     rrf_k: int,
     weights: dict[str, float],
-) -> RankedResult:
-    ordered = sorted(occurrences, key=lambda o: (o[1].rank, o[0]))
-    hits = [hit for _, hit in ordered]
-    best = hits[0]
-    snippets = [h.snippet for h in hits if h.snippet]
-
-    per_query: list[QueryRanking] = []
-    total = 0.0
+) -> list[QueryRanking]:
+    """Score a document for each query it appears in; ``fused_rank`` is filled in later."""
+    rankings: list[QueryRanking] = []
     for query in queries:
         source_ranks: dict[str, int] = {}
         score = 0.0
@@ -124,24 +98,44 @@ def _merge(
             score += weights.get(source, 1.0) / (rrf_k + hit.rank)
         if source_ranks:
             ordered_ranks = {s: source_ranks[s] for s in source_order if s in source_ranks}
-            per_query.append(QueryRanking(query=query, fused_rank=0, score=score, source_ranks=ordered_ranks))
-            total += score
+            rankings.append(QueryRanking(query=query, fused_rank=0, score=score, source_ranks=ordered_ranks))
+    return rankings
 
-    present = {lists[index].source for index, _ in occurrences}
+
+def _preferred_doi(hits: list[SearchHit]) -> str | None:
+    """Return the first DOI in rank order, a published one before arXiv's DataCite DOI."""
+    dois = [h.doi for h in hits if h.doi]
+    return next((d for d in dois if arxiv_id_from_doi(d) is None), dois[0] if dois else None)
+
+
+def _merge(
+    key: str,
+    occurrences: list[tuple[int, SearchHit]],
+    lists: list[ResultList],
+    source_order: list[str],
+    per_query: list[QueryRanking],
+) -> RankedResult:
+    """Build the fused result: metadata from the occurrences, best-ranked first."""
+    hits = [hit for _, hit in sorted(occurrences, key=lambda o: (o[1].rank, o[0]))]
+    best = hits[0]
+    snippets = [h.snippet for h in hits if h.snippet]
+    kind_of = {lists[index].source: lists[index].kind for index, _ in occurrences}
+    sources = [s for s in source_order if s in kind_of]
     citations = [h.citation_count for h in hits if h.citation_count is not None]
     return RankedResult(
         key=key,
         global_rank=0,
-        score=total,
-        title=_first([h.title for h in hits]) or _domain(best.url),
+        score=sum(ranking.score for ranking in per_query),
+        title=_first([h.title for h in hits]) or host(best.url) or best.url,
         url=best.url,
         snippet=best.snippet or (max(snippets, key=len) if snippets else ""),
         appearances=len(occurrences),
-        sources=[s for s in source_order if s in present],
+        sources=sources,
         per_query=per_query,
+        kinds=list(dict.fromkeys(kind_of[s] for s in sources if kind_of[s])),
         urls=list(dict.fromkeys(h.url for h in hits if h.url)),
-        doi=_first([h.doi for h in hits]),
-        arxiv_id=_first([h.arxiv_id for h in hits]),
+        doi=_preferred_doi(hits),
+        arxiv_id=_first([h.arxiv_id for h in hits]) or _first([arxiv_id_from_doi(h.doi) for h in hits]),
         authors=_first([h.authors for h in hits]) or [],
         year=_first([h.year for h in hits]),
         venue=_first([h.venue for h in hits]),
@@ -179,17 +173,16 @@ def fuse(
     """
     weights = weights or {}
     results = [
-        _merge(key, occurrences, lists, queries, sources, rrf_k, weights)
-        for key, occurrences in (
-            (_canonical_key(occ), occ) for occ in _group_hits(lists).values()
-        )
+        _merge(_canonical_key(occurrences), occurrences, lists, sources,
+               _query_rankings(occurrences, lists, queries, sources, rrf_k, weights))
+        for occurrences in _group_hits(lists).values()
     ]
     results.sort(key=_sort_key)
     for position, result in enumerate(results, start=1):
         result.global_rank = position
 
     for query in queries:
-        placed = [(r, q) for r in results for q in r.per_query if q.query == query]
+        placed = [(r, ranking) for r in results if (ranking := r.ranking_for(query)) is not None]
         placed.sort(key=lambda pair: (
             -pair[1].score, -len(pair[1].source_ranks), min(pair[1].source_ranks.values()), pair[0].key,
         ))

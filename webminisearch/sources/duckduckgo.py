@@ -12,10 +12,16 @@ from html.parser import HTMLParser
 
 from webminisearch._net import BROWSER_USER_AGENT
 from webminisearch.config import SearchConfig
+from webminisearch.identity import host
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, clean_text, raise_unreadable_page
+from webminisearch.sources.base import Source, SourceError
+from webminisearch.text import SNIPPET_MAX_CHARS, plain_text
 
 _SAFESEARCH_PARAM = {"on": "1", "moderate": "-1", "off": "-2"}
+_CHALLENGE_MARKERS = (
+    "captcha", "complete this challenge", "complete the following challenge",
+    "unusual traffic", "are you a robot", "verifying your request", "bots use duckduckgo",
+)
 
 
 def resolve_result_url(href: str) -> str:
@@ -33,8 +39,8 @@ def resolve_result_url(href: str) -> str:
     if target:
         url = target[0]
         parsed = urllib.parse.urlsplit(url)
-    host = (parsed.hostname or "").lower()
-    if not parsed.scheme.startswith("http") or host == "duckduckgo.com" or host.endswith(".duckduckgo.com"):
+    name = host(url)
+    if not parsed.scheme.startswith("http") or name == "duckduckgo.com" or name.endswith(".duckduckgo.com"):
         return ""
     return url
 
@@ -79,6 +85,10 @@ class _ResultParser(HTMLParser):
 def parse_duckduckgo(page: str) -> list[SearchHit]:
     """Extract the organic results from a DuckDuckGo HTML results page.
 
+    The parser has already decoded the page's entities and dropped its tags,
+    so titles and snippets are plain text: a title such as ``The <div>
+    element`` keeps its brackets.
+
     Args:
         page: The page body.
 
@@ -92,11 +102,29 @@ def parse_duckduckgo(page: str) -> list[SearchHit]:
         url = resolve_result_url(result["href"])
         if url:
             hits.append(SearchHit(
-                title=clean_text(result["title"]) or url,
+                title=plain_text(result["title"]) or url,
                 url=url,
-                snippet=clean_text(result["snippet"], SNIPPET_MAX_CHARS),
+                snippet=plain_text(result["snippet"], SNIPPET_MAX_CHARS),
             ))
     return hits
+
+
+def raise_unreadable_page(page: str) -> None:
+    """Explain why a results page yielded no hits.
+
+    A real web query practically never has zero hits, so an empty first page
+    is either a bot challenge or a page layout the parser no longer knows.
+
+    Args:
+        page: The page body.
+
+    Raises:
+        SourceError: Always, naming the likely cause.
+    """
+    lowered = page.lower()
+    if any(marker in lowered for marker in _CHALLENGE_MARKERS):
+        raise SourceError("blocked by a bot challenge (captcha)")
+    raise SourceError("no results could be read from the page (blocked, or the page layout changed)")
 
 
 class DuckDuckGoSource(Source):
@@ -111,7 +139,7 @@ class DuckDuckGoSource(Source):
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         body = self._get(
             "https://html.duckduckgo.com/html/",
-            {"q": query, "kl": config.region, "kp": _SAFESEARCH_PARAM.get(config.safesearch)},
+            {"q": query, "kl": config.duckduckgo_region, "kp": _SAFESEARCH_PARAM.get(config.duckduckgo_safesearch)},
             config,
             user_agent=BROWSER_USER_AGENT,
         )

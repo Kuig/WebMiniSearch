@@ -5,6 +5,7 @@ from datetime import date
 from unittest.mock import patch
 
 from _support import load_json, offline_config, setUpModule, tearDownModule  # noqa: F401
+from _support import ranked_result as result
 
 from webminisearch import bibtex
 from webminisearch._net import HttpError
@@ -20,26 +21,23 @@ from webminisearch.bibtex import (
     metadata_entry,
     protect_title,
     render_entry,
-    source_name,
+    render_name,
     web_entry,
 )
-from webminisearch.models import RankedResult
 
 ACCESSED = date(2026, 11, 22)
 CROSSREF_HOST = "https://api.crossref.org/v1/works/x/transform"
 
 
-def result(url: str, title: str = "A title", **fields) -> RankedResult:  # noqa: ANN003
-    fields.setdefault("urls", [url])
-    return RankedResult(key=f"url:{url}", global_rank=1, score=0.1, title=title, url=url,
-                        snippet=fields.pop("snippet", ""),
-                        appearances=1, sources=fields.pop("sources", ["duckduckgo"]), per_query=[], **fields)
+def academic(url: str, title: str = "A title", **fields) -> object:  # noqa: ANN003
+    """A result found by an academic source."""
+    return result(url, title, sources=fields.pop("sources", ["openalex"]), kinds=["academic"], **fields)
 
 
 class CslTest(unittest.TestCase):
     def test_crossref_journal_article(self) -> None:
         draft = csl_to_entry(load_json("csl_crossref.json"))
-        self.assertEqual(draft.entry_type, "article")
+        self.assertEqual((draft.entry_type, draft.origin), ("article", "doi"))
         self.assertEqual(draft.fields["author"], ["LeCun, Yann", "Bengio, Yoshua", "Hinton, Geoffrey"])
         self.assertEqual((draft.fields["journal"], draft.fields["volume"], draft.fields["number"]),
                          ("Nature", "521", "7553"))
@@ -75,6 +73,13 @@ class CslTest(unittest.TestCase):
                               "publisher": "P", "ISBN": ["978-1"], "issued": {"date-parts": [["1999"]]}})
         self.assertEqual((draft.entry_type, draft.fields["editor"]), ("book", ["E, F"]))
         self.assertEqual((draft.fields["publisher"], draft.fields["isbn"], draft.fields["year"]), ("P", "978-1", "1999"))
+        chapter = csl_to_entry({"type": "chapter", "title": "C", "author": [{"family": "A"}],
+                                "editor": [{"family": "E"}], "container-title": "Book"})
+        self.assertEqual((chapter.fields["author"], chapter.fields["editor"], chapter.fields["booktitle"]),
+                         (["A"], ["E"], "Book"))
+        article = csl_to_entry({"type": "journal-article", "title": "A", "author": [{"family": "A"}],
+                                "editor": [{"family": "E"}]})
+        self.assertNotIn("editor", article.fields)
 
     def test_unknown_type_is_misc_and_proceedings_use_booktitle(self) -> None:
         self.assertEqual(csl_to_entry({"type": "dataset", "title": "D", "publisher": "Zenodo"}).fields["howpublished"],
@@ -88,16 +93,26 @@ class CslTest(unittest.TestCase):
         self.assertEqual((chapter.fields["howpublished"], chapter.fields["publisher"]), ("Advanced RAG", "Wiley"))
         paper = csl_to_entry({"type": "proceedings-article", "title": "P", "container-title": ["Proc. X"]})
         self.assertEqual((paper.entry_type, paper.fields["booktitle"]), ("inproceedings", "Proc. X"))
+        report = csl_to_entry({"type": "report", "title": "R", "container-title": "Series"})
+        self.assertEqual(report.fields["institution"], "Series")
+        thesis = csl_to_entry({"type": "thesis", "title": "T", "publisher": "MIT"})
+        self.assertEqual((thesis.entry_type, thesis.fields["school"]), ("phdthesis", "MIT"))
 
     def test_names(self) -> None:
         self.assertEqual(csl_name({"family": "Rossum", "non-dropping-particle": "van", "given": "Guido"}),
                          "van Rossum, Guido")
         self.assertEqual(csl_name({"family": "King", "given": "Martin", "suffix": "Jr."}), "King, Jr., Martin")
         self.assertEqual(csl_name({"literal": "The Consortium"}), "{The Consortium}")
-        self.assertEqual(source_name("Smith JA"), "Smith, J. A.")
-        self.assertEqual(source_name("Jannat"), "Jannat")
-        self.assertEqual(source_name("Patrick  Lewis"), "Patrick Lewis")
-        self.assertEqual(source_name("Lewis, P"), "Lewis, P")
+        self.assertEqual(csl_name({"literal": "AT&T Labs_Research {R&D}"}),
+                         r"{AT\&T Labs\_Research \{R\&D\}}")
+
+    def test_rendered_names(self) -> None:
+        self.assertEqual(render_name("Smith, J. A."), "Smith, J. A.")
+        self.assertEqual(render_name("William H. Gates III"), "William H. Gates III")
+        self.assertEqual(render_name("Bill and Melinda Gates Foundation"), "{Bill and Melinda Gates Foundation}")
+        self.assertEqual(render_name("Ann Anderson"), "Ann Anderson")
+        self.assertEqual(render_name("O'Brien & Co"), r"O'Brien \& Co")
+        self.assertEqual(render_name(r"{AT\&T}"), r"{AT\&T}")
 
 
 class RenderTest(unittest.TestCase):
@@ -109,9 +124,10 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(protect_title("Retrieval‐Augmented Generation"), "Retrieval‐Augmented Generation")
 
     def test_organisation_names_are_not_escaped_twice(self) -> None:
-        draft = BibDraft("misc", {"author": ["{A & B}", "Doe, J"], "title": "T", "url": "https://x.org/a b{c}"})
+        draft = BibDraft("misc", {"author": [csl_name({"literal": "A & B"}), "Doe, J", "Bill and Melinda Gates Foundation"],
+                                  "title": "T", "url": "https://x.org/a b{c}"})
         text = render_entry(draft, "k")
-        self.assertIn("author = {{A & B} and Doe, J},", text)
+        self.assertIn(r"author = {{A \& B} and Doe, J and {Bill and Melinda Gates Foundation}},", text)
         self.assertIn("url = {https://x.org/a%20b%7Bc%7D}", text)
 
     def test_keys(self) -> None:
@@ -127,14 +143,17 @@ class RenderTest(unittest.TestCase):
 
 class FallbackEntryTest(unittest.TestCase):
     def test_metadata_entry(self) -> None:
-        paper = metadata_entry(result("https://pubmed.org/1", "Gut and mood", authors=["Smith J", "Ann Lee"],
-                                      year=2021, venue="Brain", doi="10.1234/x"))
-        self.assertEqual((paper.entry_type, paper.fields["journal"]), ("article", "Brain"))
-        self.assertEqual(paper.fields["author"], ["Smith, J.", "Ann Lee"])
+        paper = metadata_entry(academic("https://pubmed.org/1", "Gut and mood", authors=["Jane  Smith", "Ann Lee"],
+                                        year=2021, venue="Brain", doi="10.1234/x"))
+        self.assertEqual((paper.entry_type, paper.fields["journal"], paper.origin), ("article", "Brain", "metadata"))
+        self.assertEqual(paper.fields["author"], ["Jane Smith", "Ann Lee"])
         self.assertEqual((paper.fields["year"], paper.fields["doi"]), ("2021", "10.1234/x"))
-        preprint = metadata_entry(result("https://arxiv.org/abs/2005.11401", authors=["P Lewis"],
-                                         arxiv_id="2005.11401", venue="arXiv"))
+        preprint = metadata_entry(academic("https://arxiv.org/abs/2005.11401", authors=["P Lewis"],
+                                           arxiv_id="2005.11401", venue="arXiv"))
         self.assertEqual((preprint.entry_type, preprint.fields["eprint"]), ("misc", "2005.11401"))
+        self.assertEqual(preprint.fields["howpublished"], "arXiv preprint arXiv:2005.11401")
+        published = metadata_entry(academic("https://x.org", arxiv_id="2005.11401", venue="NeurIPS"))
+        self.assertEqual((published.fields["eprint"], published.fields.get("howpublished")), ("2005.11401", None))
 
     def test_web_entry(self) -> None:
         page = web_entry(result("https://www.example.org/page", "Example page"), ACCESSED)
@@ -155,21 +174,22 @@ class FallbackEntryTest(unittest.TestCase):
 
 class ChainTest(unittest.TestCase):
     def setUp(self) -> None:
-        bibtex._cache.clear()
-        self.addCleanup(bibtex._cache.clear)
+        bibtex.clear_cache()
+        self.addCleanup(bibtex.clear_cache)
         self.config = offline_config()
 
-    def _attach(self, results: list[RankedResult], heads: list, bodies: list) -> tuple:  # noqa: ANN001
+    def _attach(self, results: list, heads: list, bodies: list, mode: str = "entries") -> tuple:  # noqa: ANN001
         with patch("webminisearch.bibtex.head_location", side_effect=heads) as head, \
                 patch("webminisearch.bibtex.get_json", side_effect=bodies) as get:
-            attach_bibtex(results, self.config, ACCESSED)
+            attach_bibtex(results, self.config, mode, ACCESSED)
         return head, get
 
     def test_doi_lookup_asks_head_then_the_metadata_host(self) -> None:
-        paper = result("https://www.nature.com/articles/nature14539", doi="10.1038/nature14539", sources=["crossref"])
+        paper = academic("https://www.nature.com/articles/nature14539", doi="10.1038/nature14539", sources=["crossref"])
         head, get = self._attach([paper], [CROSSREF_HOST], [load_json("csl_crossref.json")])
         self.assertEqual(head.call_args[0][0], "https://doi.org/10.1038/nature14539")
         self.assertEqual(head.call_args.kwargs["headers"], {"Accept": bibtex.CSL_JSON})
+        self.assertEqual(head.call_args.kwargs["max_retries"], self.config.max_retries)
         self.assertEqual(get.call_args[0][0], CROSSREF_HOST)
         self.assertEqual((paper.bibtex.origin, paper.bibtex.key, paper.bibtex.note), ("doi", "lecun2015deep", None))
         self.assertTrue(paper.bibtex.text.startswith("@article{lecun2015deep,"))
@@ -177,23 +197,37 @@ class ChainTest(unittest.TestCase):
         self._attach([again], [], [])  # cached: no request
         self.assertEqual(again.bibtex.origin, "doi")
 
+    def test_off_leaves_the_results_untouched(self) -> None:
+        paper = academic("https://x.org", doi="10.1038/nature14539")
+        head, _ = self._attach([paper], [], [], mode="off")
+        head.assert_not_called()
+        self.assertIsNone(paper.bibtex)
+        with self.assertRaisesRegex(ValueError, "bibtex must be one of"):
+            attach_bibtex([paper], self.config, "maybe")
+
     def test_guessed_doi_not_found_then_arxiv_doi(self) -> None:
-        paper = result("https://example.org/10.9999/nothing", arxiv_id="2005.11401", sources=["arxiv"])
+        paper = academic("https://example.org/10.9999/nothing", arxiv_id="2005.11401", sources=["arxiv"])
         self._attach([paper], [HttpError("HTTP 404", 404), "https://data.crosscite.org/x"],
                      [load_json("csl_datacite_arxiv.json")])
         self.assertEqual((paper.bibtex.origin, paper.bibtex.note), ("doi", None))
 
+    def test_a_failed_lookup_moves_on_to_the_next_doi(self) -> None:
+        paper = academic("https://x.org/p", doi="10.5555/x", arxiv_id="2005.11401", sources=["semantic_scholar"])
+        self._attach([paper], [HttpError("Network error: timed out"), "https://data.crosscite.org/x"],
+                     [load_json("csl_datacite_arxiv.json")])
+        self.assertEqual((paper.bibtex.origin, paper.bibtex.note), ("doi", None))
+
     def test_landing_page_redirect_is_not_followed(self) -> None:
-        paper = result("https://x.org/p", "Paper", doi="10.5555/x", authors=["Ann Lee"], sources=["openalex"])
+        paper = academic("https://x.org/p", "Paper", doi="10.5555/x", authors=["Ann Lee"])
         head, get = self._attach([paper], ["https://publisher.example/landing"], [])
         get.assert_not_called()
         self.assertEqual(paper.bibtex.origin, "metadata")
         self.assertIn("publisher.example", paper.bibtex.note)
 
     def test_network_failure_falls_back_with_a_note(self) -> None:
-        paper = result("https://x.org/p", "Paper", doi="10.5555/x", sources=["semantic_scholar"])
+        paper = academic("https://x.org/p", "Paper", doi="10.5555/x", sources=["semantic_scholar"])
         rfc = result("https://www.rfc-editor.org/rfc/rfc1", "RFC 1: Host Software", doi="10.17487/rfc1",
-                     venue="IETF RFC", sources=["ietf_rfc"])
+                     venue="IETF RFC", sources=["ietf_rfc"], kinds=["standards"])
         self._attach([paper, rfc], [HttpError("Network error: down"), CROSSREF_HOST], [HttpError("HTTP 503", 503)])
         self.assertEqual(paper.bibtex.origin, "metadata")
         self.assertEqual(paper.bibtex.note, "DOI 10.5555/x lookup failed: Network error: down")
@@ -201,24 +235,28 @@ class ChainTest(unittest.TestCase):
         self.assertIn("howpublished = {IETF RFC}", rfc.bibtex.text)
         self.assertIn("doi = {10.17487/rfc1}", rfc.bibtex.text)
 
+    def test_a_malformed_record_falls_back_instead_of_failing(self) -> None:
+        paper = academic("https://x.org/p", "Paper", doi="10.5555/x", authors=["Ann Lee"])
+        self._attach([paper], [CROSSREF_HOST], [{"type": "journal-article", "author": [{"family": 5}]}])
+        self.assertEqual(paper.bibtex.origin, "metadata")
+        self.assertIn("record unreadable: TypeError", paper.bibtex.note)
+
     def test_sources_fill_authors_the_agency_left_out(self) -> None:
-        paper = result("https://doi.org/10.5555/x", "RAG", doi="10.5555/x", authors=["Ann Lee"], sources=["crossref"])
+        paper = academic("https://doi.org/10.5555/x", "RAG", doi="10.5555/x", authors=["Ann Lee"], sources=["crossref"])
         self._attach([paper], [CROSSREF_HOST], [{"type": "other", "title": "RAG", "DOI": "10.5555/x"}])
         self.assertEqual(paper.bibtex.origin, "doi")
         self.assertIn("author = {Ann Lee},", paper.bibtex.text)
         self.assertEqual(paper.bibtex.key, "leerag")
 
     def test_abstracts_doi_first_then_sources_then_snippet_as_annote(self) -> None:
-        preprint = result("https://arxiv.org/abs/2005.11401", arxiv_id="2005.11401", sources=["arxiv"],
-                          abstract="The source's abstract.")
-        article = result("https://www.nature.com/articles/nature14539", doi="10.1038/nature14539",
-                         sources=["openalex"], abstract="Deep learning allows models & more.")
+        preprint = academic("https://arxiv.org/abs/2005.11401", arxiv_id="2005.11401", sources=["arxiv"],
+                            abstract="The source's abstract.")
+        article = academic("https://www.nature.com/articles/nature14539", doi="10.1038/nature14539",
+                           abstract="Deep learning allows models & more.")
         page = result("https://en.wikipedia.org/wiki/RAG", "RAG", venue="Wikipedia", snippet="A search excerpt.")
         bare = result("https://example.org", "Bare")
-        with patch("webminisearch.bibtex.head_location", side_effect=["https://data.crosscite.org/x", CROSSREF_HOST]), \
-                patch("webminisearch.bibtex.get_json",
-                      side_effect=[load_json("csl_datacite_arxiv.json"), load_json("csl_crossref.json")]):
-            attach_bibtex([preprint, article, page, bare], self.config, ACCESSED, abstracts=True)
+        self._attach([preprint, article, page, bare], ["https://data.crosscite.org/x", CROSSREF_HOST],
+                     [load_json("csl_datacite_arxiv.json"), load_json("csl_crossref.json")], mode="abstracts")
         self.assertIn("abstract = {Large pre-trained language models", preprint.bibtex.text)  # DataCite's
         self.assertNotIn("The source's abstract", preprint.bibtex.text)
         self.assertIn("  abstract = {Deep learning allows models \\& more.}\n}", article.bibtex.text)
@@ -227,15 +265,15 @@ class ChainTest(unittest.TestCase):
         self.assertNotIn("annote", bare.bibtex.text)
 
     def test_no_abstract_without_the_option(self) -> None:
-        preprint = result("https://arxiv.org/abs/2005.11401", arxiv_id="2005.11401", sources=["arxiv"],
-                          abstract="The source's abstract.", snippet="Excerpt.")
+        preprint = academic("https://arxiv.org/abs/2005.11401", arxiv_id="2005.11401", sources=["arxiv"],
+                            abstract="The source's abstract.", snippet="Excerpt.")
         self._attach([preprint], ["https://data.crosscite.org/x"], [load_json("csl_datacite_arxiv.json")])
         self.assertNotIn("abstract =", preprint.bibtex.text)
         self.assertNotIn("annote", preprint.bibtex.text)
         self.assertTrue(csl_to_entry(load_json("csl_datacite_arxiv.json")).fields["abstract"].startswith("Large"))
 
     def test_registered_doi_not_found_is_noted(self) -> None:
-        paper = result("https://x.org/p", "Paper", doi="10.5555/x", sources=["crossref"])
+        paper = academic("https://x.org/p", "Paper", doi="10.5555/x", sources=["crossref"])
         self._attach([paper], [HttpError("HTTP 404", 404)], [])
         self.assertEqual(paper.bibtex.note, "DOI 10.5555/x is not registered")
 

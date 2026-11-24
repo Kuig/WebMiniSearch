@@ -6,17 +6,8 @@ from typing import Any
 from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import (
-    SNIPPET_MAX_CHARS,
-    Source,
-    SourceError,
-    abstract_text,
-    clean_text,
-    parse_count,
-    parse_year,
-    query_terms,
-    query_words,
-)
+from webminisearch.sources.base import Source, SourceError, collect_unique
+from webminisearch.text import abstract_fields, clean_text, parse_count, parse_year, query_terms, query_words
 
 _SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 
@@ -72,6 +63,14 @@ def _venue(item: dict) -> str | None:
     return journal or item.get("journalTitle") or (item.get("bookOrReportDetails") or {}).get("publisher")
 
 
+def _author(author: dict) -> str:
+    """Return ``Given Family``; Europe PMC's ``fullName`` (``Dil C``) only when the parts are missing."""
+    first, last = (author.get("firstName") or "").strip(), (author.get("lastName") or "").strip()
+    if first and last:
+        return f"{first} {last}"
+    return (author.get("fullName") or author.get("collectiveName") or last or "").strip()
+
+
 def parse_europe_pmc(data: Any) -> list[SearchHit]:
     """Turn a ``search`` response (``resultType=core``) into hits.
 
@@ -88,10 +87,9 @@ def parse_europe_pmc(data: Any) -> list[SearchHit]:
         hits.append(SearchHit(
             title=clean_text(item.get("title")),
             url=_url(item, doi),
-            snippet=clean_text(item.get("abstractText"), SNIPPET_MAX_CHARS),
-            abstract=abstract_text(item.get("abstractText")),
+            **abstract_fields(item.get("abstractText")),
             doi=doi,
-            authors=[a["fullName"] for a in authors if a.get("fullName")],
+            authors=[name for name in (_author(a) for a in authors if isinstance(a, dict)) if name],
             year=parse_year(item.get("pubYear") or item.get("firstPublicationDate")),
             venue=_venue(item),
             citation_count=parse_count(item.get("citedByCount")),
@@ -115,20 +113,9 @@ class EuropePmcSource(Source):
     default_weight = 0.75
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
-        field_query = build_europe_pmc_query(query)
-        title_query = build_europe_pmc_title_query(query)
-        hits: list[SearchHit] = []
-        seen: set[str] = set()
-        for request in (title_query, field_query):
-            if request is None:
-                continue
-            for hit in self._fetch(request, max_results, config):
-                if hit.url not in seen:
-                    seen.add(hit.url)
-                    hits.append(hit)
-            if len(hits) >= max_results:
-                break
-        return hits[:max_results]
+        requests = (build_europe_pmc_title_query(query), build_europe_pmc_query(query))
+        return collect_unique((self._fetch(request, max_results, config) for request in requests if request),
+                              max_results)
 
     def _fetch(self, request: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         data = self._get_json(

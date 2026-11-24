@@ -7,7 +7,24 @@ from typing import Any
 
 from webminisearch.config import SearchConfig
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, SourceError, clean_text
+from webminisearch.sources.base import Source, SourceError
+from webminisearch.text import SNIPPET_MAX_CHARS, clean_text
+
+
+def raise_mediawiki_error(data: dict[str, Any], venue: str) -> None:
+    """Raise the error a MediaWiki API reports in its answer, if any.
+
+    Args:
+        data: Decoded JSON of any MediaWiki API call.
+        venue: Name of the site, for the message.
+
+    Raises:
+        SourceError: When the answer holds an ``error`` object.
+    """
+    error = data.get("error")
+    if error:
+        info = error.get("info", error) if isinstance(error, dict) else error
+        raise SourceError(f"{venue} API error: {info}")
 
 
 def parse_mediawiki_search(data: Any, site: str, venue: str) -> list[SearchHit]:
@@ -24,10 +41,9 @@ def parse_mediawiki_search(data: Any, site: str, venue: str) -> list[SearchHit]:
     Raises:
         SourceError: When the API reports an error.
     """
-    if isinstance(data, dict) and "error" in data:
-        raise SourceError(f"{venue} API error: {data['error'].get('info', data['error'])}")
+    raise_mediawiki_error(data, venue)
     hits: list[SearchHit] = []
-    for item in (data.get("query") or {}).get("search", []):
+    for item in (data.get("query") or {}).get("search") or []:
         title = item.get("title", "")
         path = urllib.parse.quote(title.replace(" ", "_"), safe="/:()_,'-")
         hits.append(SearchHit(
@@ -40,7 +56,7 @@ def parse_mediawiki_search(data: Any, site: str, venue: str) -> list[SearchHit]:
 
 
 class MediaWikiSource(Source):
-    """Full-text search on a MediaWiki site, in the language set by ``wikipedia_language``.
+    """Full-text search on a MediaWiki site, in the language set by ``wikimedia_language``.
 
     Attributes:
         venue: Name shown as the hits' venue.
@@ -76,4 +92,4 @@ class WikipediaSource(MediaWikiSource):
     default_weight = 0.5
 
     def site(self, config: SearchConfig) -> str:
-        return f"{config.wikipedia_language}.wikipedia.org"
+        return f"{config.wikimedia_language}.wikipedia.org"

@@ -1,13 +1,13 @@
 """Stack Exchange questions through the Stack Exchange API."""
 from __future__ import annotations
 
-import time
 from datetime import datetime, timezone
 from typing import Any
 
 from webminisearch.config import SearchConfig
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import Source, SourceError, clean_text, fact_snippet, parse_count, plain_text
+from webminisearch.sources.base import Source, SourceError
+from webminisearch.text import clean_text, fact_snippet, parse_count, plain_text
 
 
 def _year(timestamp: Any) -> int | None:
@@ -31,7 +31,7 @@ def parse_stackexchange(data: Any, site: str) -> list[SearchHit]:
     Raises:
         SourceError: When the API reports an error.
     """
-    if isinstance(data, dict) and "error_id" in data:
+    if "error_id" in data:
         raise SourceError(f"Stack Exchange API error {data['error_id']}: {data.get('error_message', '')}")
     hits: list[SearchHit] = []
     for item in data.get("items") or []:
@@ -57,8 +57,7 @@ class StackExchangeSource(Source):
 
     Without a key the API allows 300 requests a day per IP address; a free
     app key raises that to 10,000. When a response asks the client to back
-    off, the search sleeps that many seconds before returning; it runs inside
-    the source's throttle, so the next request to the site waits too.
+    off, the next request to the site waits that many seconds.
     """
 
     name = "stackexchange"
@@ -73,12 +72,12 @@ class StackExchangeSource(Source):
             "https://api.stackexchange.com/2.3/search/advanced",
             {
                 "q": query, "site": config.stackexchange_site, "order": "desc", "sort": "relevance",
-                "pagesize": max_results, "filter": "withbody", "key": config.stackexchange_api_key,
+                "pagesize": max_results, "filter": "withbody", "key": self.api_key(config),
             },
             config,
         )
         hits = parse_stackexchange(data, config.stackexchange_site)
         backoff = parse_count(data.get("backoff"))
         if backoff:
-            time.sleep(backoff)
+            self.throttle.defer(backoff)
         return hits

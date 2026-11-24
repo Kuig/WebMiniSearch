@@ -2,9 +2,9 @@
 
 A search can add a BibTeX entry to every result. It is off by default:
 - CLI: `--bibtex` adds the entries to the report, `--format bibtex` prints only them, as a `.bib` file; `--bibtex-abstracts` adds abstracts too;
-- MCP: `bibtex=True` adds them, `output_format="bibtex"` returns only them; `bibtex_abstracts=True` adds abstracts too;
-- library: `search(..., bibtex=True)` or `attach_bibtex(results, config)`; abstracts with `bibtex_abstracts=True` or `attach_bibtex(..., abstracts=True)`;
-- GUI: tick **Include BibTeX** under the queries, then **With abstracts** if you want them.
+- MCP: `bibtex="entries"` adds them, `output_format="bibtex"` returns only them; `bibtex="abstracts"` adds abstracts too;
+- library: `search(..., bibtex="entries")` or `attach_bibtex(results, config)`; abstracts with `bibtex="abstracts"` in either;
+- GUI: pick **BibTeX** or **BibTeX with abstracts** under the queries.
 
 The abstract option implies the entries.
 
@@ -28,8 +28,8 @@ The DOI step tries these DOIs, in order:
 A DOI is looked up through content negotiation on doi.org, which covers Crossref, DataCite (arXiv, Zenodo), mEDRA, JaLC and the other agencies. The record is asked for as CSL-JSON.
 - doi.org gets a HEAD request first, and the answer is followed only when it points to a known metadata service.
 - An agency that offers no metadata would send the request on to the publisher's page, so that page is never downloaded. The tool downloads no page at all: web entries are built from the search results alone.
-- A DOI that is not registered moves on to the next candidate.
-- Any other failure (a network error, a rate limit) ends the DOI step: the result falls back to `metadata` or `web`, and the reason goes in `note`.
+- Rate limits, server errors and dropped connections are retried as `max_retries` says, for the HEAD request too.
+- A DOI that is not registered moves on to the next candidate, and so does any other failure (a network error, a rate limit, a record that cannot be read). When no candidate works, the result falls back to `metadata` or `web`, and the reason goes in `note`. A failure never costs the rest of the report.
 
 When the agency registered a work without its authors, the authors reported by the sources are used, if there are any.
 
@@ -61,7 +61,7 @@ An arXiv preprint gets `howpublished = {arXiv preprint arXiv:<id>}`, plus `eprin
 - **Keys** are made of the first author's family name, the year and the first significant title word, in lowercase ASCII: `lecun2015deep`.
   - Without an author, the site's name takes the author's place (`wikipediaretrieval`). Without either, the title word comes before the year (`master2024`).
   - Keys are unique within a report: a repeated key gets `a`, `b`, ... appended.
-- **Names** are written `Family, Given`. A source's `Smith JA` (Europe PMC's form) becomes `Smith, J. A.`, and an organisation is wrapped in braces.
+- **Names** from the DOI record are written `Family, Given`; names from the sources are kept as `Given Family`, which BibTeX reads the same way (Europe PMC's are built from its first and last name fields). An organisation is escaped and wrapped in braces, and so is a name holding the word "and" (`{Bill and Melinda Gates Foundation}`), which BibTeX would otherwise split into several people.
 - **Escaping**: `& % $ # _ { } ~ ^ \` are escaped. `url`, `doi` and `eprint` are written as they are.
 - **Titles**: a word with a capital after its first letter (`BERT`, `AlphaFold`, `iPhone`) is wrapped in braces, so a style cannot change its case.
 - **Pages** use `--`, and months use the `jan`...`dec` macros.

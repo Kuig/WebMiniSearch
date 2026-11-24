@@ -6,15 +6,8 @@ import xml.etree.ElementTree as ET
 from webminisearch.config import SearchConfig
 from webminisearch.identity import arxiv_id_from_url, normalize_doi
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import (
-    SNIPPET_MAX_CHARS,
-    Source,
-    SourceError,
-    abstract_text,
-    clean_text,
-    parse_year,
-    query_terms,
-)
+from webminisearch.sources.base import Source, SourceError
+from webminisearch.text import abstract_fields, parse_year, plain_text, query_terms
 
 _NS = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 
@@ -41,8 +34,9 @@ def build_arxiv_query(query: str) -> str:
 
 
 def _text(entry: ET.Element, path: str) -> str:
+    """Return an element's text; the feed is plain text (LaTeX included), not markup."""
     element = entry.find(path, _NS)
-    return clean_text(element.text) if element is not None and element.text else ""
+    return plain_text(element.text) if element is not None and element.text else ""
 
 
 def parse_arxiv(body: bytes) -> list[SearchHit]:
@@ -64,14 +58,14 @@ def parse_arxiv(body: bytes) -> list[SearchHit]:
     hits: list[SearchHit] = []
     for entry in root.findall("atom:entry", _NS):
         entry_id = _text(entry, "atom:id")
+        summary = _text(entry, "atom:summary")
         if "/api/errors" in entry_id:
-            raise SourceError(f"arXiv API error: {_text(entry, 'atom:summary')}")
+            raise SourceError(f"arXiv API error: {summary}")
         arxiv_id = arxiv_id_from_url(entry_id)
         hits.append(SearchHit(
             title=_text(entry, "atom:title"),
             url=f"https://arxiv.org/abs/{arxiv_id}" if arxiv_id else entry_id,
-            snippet=clean_text(_text(entry, "atom:summary"), SNIPPET_MAX_CHARS),
-            abstract=abstract_text(_text(entry, "atom:summary")),
+            **abstract_fields(summary, markup=False),
             doi=normalize_doi(_text(entry, "arxiv:doi")),
             arxiv_id=arxiv_id,
             authors=[_text(a, "atom:name") for a in entry.findall("atom:author", _NS)],

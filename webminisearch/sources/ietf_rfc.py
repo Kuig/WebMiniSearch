@@ -6,7 +6,8 @@ from typing import Any
 
 from webminisearch.config import SearchConfig
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, SourceError, parse_count, plain_text, query_words
+from webminisearch.sources.base import Source, SourceError, collect_unique
+from webminisearch.text import abstract_fields, parse_count, plain_text, query_words
 
 _SEARCH_URL = "https://datatracker.ietf.org/api/v1/doc/document/"
 _PAGE_SIZE = 100
@@ -67,8 +68,7 @@ def parse_ietf_rfc(data: Any) -> list[SearchHit]:
         hits.append(SearchHit(
             title=f"RFC {number}: {plain_text(doc.get('title'))}",
             url=f"https://www.rfc-editor.org/rfc/rfc{number}",
-            snippet=plain_text(doc.get("abstract"), SNIPPET_MAX_CHARS),
-            abstract=plain_text(doc.get("abstract")),
+            **abstract_fields(doc.get("abstract"), markup=False),
             doi=f"10.17487/rfc{number}",
             venue="IETF RFC",
         ))
@@ -111,18 +111,14 @@ class IetfRfcSource(Source):
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         phrase = build_rfc_phrase(query)
         pattern = phrase_pattern(phrase)
-        hits: list[SearchHit] = []
-        seen: set[str] = set()
-        for filter_name, field in _FIELDS:
-            data = self._get_json(
-                _SEARCH_URL,
-                {"type": "rfc", filter_name: phrase, "order_by": "id", "limit": _PAGE_SIZE, "format": "json"},
-                config,
-            )
-            for hit in parse_ietf_rfc({"objects": select_rfcs(data, field, pattern)}):
-                if hit.url not in seen:
-                    seen.add(hit.url)
-                    hits.append(hit)
-            if len(hits) >= max_results:
-                break
-        return hits[:max_results]
+        return collect_unique((self._fetch(phrase, pattern, filter_name, field, config)
+                               for filter_name, field in _FIELDS), max_results)
+
+    def _fetch(self, phrase: str, pattern: re.Pattern[str], filter_name: str, field: str,
+               config: SearchConfig) -> list[SearchHit]:
+        data = self._get_json(
+            _SEARCH_URL,
+            {"type": "rfc", filter_name: phrase, "order_by": "id", "limit": _PAGE_SIZE, "format": "json"},
+            config,
+        )
+        return parse_ietf_rfc({"objects": select_rfcs(data, field, pattern)})

@@ -9,15 +9,16 @@ merge with those of the other sources.
 """
 from __future__ import annotations
 
-import urllib.parse
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from webminisearch._net import resolve_redirect
+from webminisearch.ai_client import quiet_client_config
 from webminisearch.config import SearchConfig
+from webminisearch.identity import host
 from webminisearch.logger import log_warning
-from webminisearch.models import AiAnswer, SearchHit
+from webminisearch.models import AiAnswer, ResultList, SearchHit
 from webminisearch.sources.base import Source, SourceError
 
 REDIRECT_HOST = "vertexaisearch.cloud.google.com"
@@ -38,9 +39,9 @@ def resolve_source_url(url: str, timeout: float = _RESOLVE_TIMEOUT) -> str:
         timeout: Timeout of the HEAD request.
 
     Returns:
-        The page URL.
+        The page URL, or the redirect link itself when it cannot be resolved.
     """
-    if (urllib.parse.urlsplit(url).hostname or "").lower() != REDIRECT_HOST:
+    if host(url) != REDIRECT_HOST:
         return url
     return resolve_redirect(url, timeout)
 
@@ -49,7 +50,9 @@ def hits_from_grounding(grounding: Any, resolve: Callable[[str], str] = resolve_
     """Turn the grounding sources of a Gemini answer into hits, in citation order.
 
     The title is left empty: Google gives only the site's domain, which fusion
-    falls back to anyway when no other source supplies a real title.
+    falls back to anyway when no other source supplies a real title. A link
+    that could not be resolved keeps Google's domain as its title, since the
+    redirect host would otherwise title every such hit.
 
     Args:
         grounding: An ``AiResponse.grounding`` value, or ``None``.
@@ -60,12 +63,15 @@ def hits_from_grounding(grounding: Any, resolve: Callable[[str], str] = resolve_
     """
     if grounding is None:
         return []
-    reported = [source.url for source in grounding.sources if source.url]
+    reported = [source for source in grounding.sources if source.url]
     if not reported:
         return []
     with ThreadPoolExecutor(max_workers=min(_RESOLVE_WORKERS, len(reported))) as pool:
-        urls = list(pool.map(resolve, reported))
-    return [SearchHit(title="", url=url) for url in urls]
+        urls = list(pool.map(resolve, [source.url for source in reported]))
+    return [
+        SearchHit(title=(source.title or "") if host(url) == REDIRECT_HOST else "", url=url)
+        for source, url in zip(reported, urls)
+    ]
 
 
 class GoogleAiSource(Source):
@@ -86,13 +92,12 @@ class GoogleAiSource(Source):
     billed = True
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
-        return self.search_with_answer(query, max_results, config)[0]
+        return self._results(query, max_results, config).hits
 
-    def search_with_answer(
-        self, query: str, max_results: int, config: SearchConfig
-    ) -> tuple[list[SearchHit], AiAnswer | None]:
+    def _results(self, query: str, max_results: int, config: SearchConfig) -> ResultList:
         from unified_ai_client import call_ai
 
+        quiet_client_config()
         try:
             response = call_ai(
                 provider="google",
@@ -100,6 +105,7 @@ class GoogleAiSource(Source):
                 prompt=f"Search the web for: {query}",
                 system_prompt=_SYSTEM_PROMPT,
                 web_search=True,
+                timeout=config.google_ai_timeout,
                 max_retries=self.retries(config),
             )
         except Exception as exc:
@@ -115,4 +121,4 @@ class GoogleAiSource(Source):
             search_queries=list(grounding.queries) if grounding else [],
             search_suggestions=grounding.search_suggestions if grounding else None,
         )
-        return hits, answer
+        return ResultList(query=query, source=self.name, hits=hits, answer=answer)

@@ -3,14 +3,25 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from _support import INPUT_DIR, load_bytes, load_json, offline_config, setUpModule, tearDownModule  # noqa: F401
+from _support import (  # noqa: F401
+    INPUT_DIR,
+    hit,
+    load_bytes,
+    load_json,
+    no_throttle_waits,
+    offline_config,
+    setUpModule,
+    tearDownModule,
+)
 
 from webminisearch.sources import GROUPS, SOURCES, list_sources, resolve_sources, usable_sources
 from webminisearch.sources.arxiv import build_arxiv_query, parse_arxiv
-from webminisearch.sources.base import (
-    SourceError,
+from webminisearch.sources.base import SourceError, collect_unique
+from webminisearch.text import (
+    abstract_fields,
     abstract_text,
     clean_text,
+    csl_year_month,
     fact_snippet,
     parse_count,
     parse_year,
@@ -57,6 +68,12 @@ class AbstractTest(unittest.TestCase):
                     self.assertFalse(h.abstract.endswith("…"))
         self.assertGreater(len(parsed["arxiv"][0].abstract), 1000)  # the snippet stops at 500
 
+    def test_snippet_is_the_start_of_the_cleaned_abstract(self) -> None:
+        fields = abstract_fields("<jats:title>Abstract</jats:title><jats:p>" + "word " * 200 + "</jats:p>")
+        self.assertTrue(fields["snippet"].startswith("word word"))
+        self.assertTrue(fields["abstract"].startswith(fields["snippet"].rstrip("…")))
+        self.assertEqual(abstract_fields("Abstract: 0 < x < 1", markup=False)["abstract"], "0 < x < 1")
+
     def test_other_parsers_leave_it_empty(self) -> None:
         self.assertFalse(any(h.abstract for h in parse_duckduckgo(load_bytes("duckduckgo.html").decode("utf-8"))))
         self.assertFalse(any(h.abstract for h in parse_github(load_json("github.json"))))
@@ -71,10 +88,27 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(clean_text("abcdef", max_chars=4), "abc…")
         self.assertEqual(clean_text(None), "")
 
+    def test_clean_text_keeps_comparisons_and_generics(self) -> None:
+        self.assertEqual(clean_text("Patients with p &lt; 0.05 and age &gt; 65 were included"),
+                         "Patients with p < 0.05 and age > 65 were included")
+        self.assertEqual(clean_text("HbA1c <7% and BMI >30"), "HbA1c <7% and BMI >30")
+        self.assertEqual(clean_text("<p>Use List&lt;String&gt; instead</p>"), "Use List<String> instead")
+        self.assertEqual(clean_text("<code>&lt;div&gt;</code> element"), "<div> element")
+        self.assertEqual(clean_text("x &lt;b and c&gt; y"), "x <b and c> y")
+        self.assertEqual(clean_text("&lt;jats:p&gt;E. &lt;jats:italic&gt;coli&lt;/jats:italic&gt;&lt;/jats:p&gt;"),
+                         "E. coli")
+
     def test_parse_year(self) -> None:
         self.assertEqual(parse_year("2024-05-01"), 2024)
         self.assertEqual(parse_year(2020), 2020)
         self.assertIsNone(parse_year("n.d."))
+        self.assertIsNone(parse_year(True))
+
+    def test_csl_year_month(self) -> None:
+        self.assertEqual(csl_year_month({"issued": {"date-parts": [[2015, 5, 27]]}}), (2015, 5))
+        self.assertEqual(csl_year_month({"issued": {"date-parts": [[None]]},
+                                         "published-online": {"date-parts": [["2014", 13]]}}), (2014, None))
+        self.assertEqual(csl_year_month({"issued": "2020"}), (None, None))
 
     def test_parse_count(self) -> None:
         self.assertEqual(parse_count(12), 12)
@@ -198,6 +232,12 @@ class ParserTest(unittest.TestCase):
         self.assertTrue(first.authors)
         self.assertEqual(first.year, 2025)
 
+    def test_arxiv_abstracts_are_plain_text(self) -> None:
+        feed = ('<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2401.00001v1</id>'
+                '<title>Bounds</title><summary>For 0 &lt; x &lt; 1 and y &gt; 2 we show a&lt;b.</summary>'
+                '</entry></feed>').encode()
+        self.assertEqual(parse_arxiv(feed)[0].abstract, "For 0 < x < 1 and y > 2 we show a<b.")
+
     def test_arxiv_error_entry_and_malformed_feed(self) -> None:
         error_feed = (b'<feed xmlns="http://www.w3.org/2005/Atom"><entry>'
                       b'<id>http://arxiv.org/api/errors#bad</id><summary>bad query</summary></entry></feed>')
@@ -240,7 +280,7 @@ class ParserTest(unittest.TestCase):
     def test_europe_pmc(self) -> None:
         hits = parse_europe_pmc(load_json("europe_pmc.json"))
         self.assertEqual(hits[0].url, "https://europepmc.org/article/PMC/PMC13657966")
-        self.assertTrue(hits[0].authors)
+        self.assertEqual(hits[0].authors[:3], ["Jannat", "Charlie Dil", "Tom Arodz"])
         self.assertEqual(hits[0].year, 2026)
         self.assertEqual(hits[0].citation_count, 0)
 
@@ -288,36 +328,40 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(GROUPS["standards"], ["ietf_rfc", "nvd"])
         self.assertEqual(GROUPS["all"], list(SOURCES))
 
-    def test_groups_expand_and_skip_unavailable_members(self) -> None:
-        names = [s.name for s in resolve_sources(["academic", "arxiv", "wikipedia"])]
+    def test_groups_expand_and_skip_sources_without_their_required_key(self) -> None:
+        config = offline_config()
+        names = [s.name for s in resolve_sources(["academic", "arxiv", "wikipedia"], config)]
         self.assertEqual(names, [*GROUPS["academic"], "wikipedia"])
-        web = [s.name for s in resolve_sources(["web"])]
-        self.assertTrue(all(SOURCES[n].unavailable_reason() is None for n in web))
+        self.assertNotIn("google_ai", [s.name for s in resolve_sources("all", config)])
+        self.assertIn("google_ai", [s.name for s in resolve_sources("all", offline_config(google_api_key="k"))])
+        self.assertEqual([s.name for s in resolve_sources("arxiv", config)], ["arxiv"])
 
-    def test_unknown_and_unavailable_names(self) -> None:
+    def test_unknown_and_unusable_names(self) -> None:
+        config = offline_config()
         with self.assertRaisesRegex(ValueError, "Unknown source 'nope'"):
-            resolve_sources(["nope"])
-        with patch.object(SOURCES["arxiv"], "unavailable_reason", return_value="gone"):
-            with self.assertRaisesRegex(ValueError, "unavailable: gone"):
-                resolve_sources(["arxiv"])
+            resolve_sources(["nope"], config)
+        with self.assertRaisesRegex(ValueError, "google_ai.*needs an API key \\(google_api_key\\)"):
+            resolve_sources(["google_ai"], config)
+        with self.assertRaisesRegex(ValueError, "No usable source"):
+            resolve_sources(["ai"], config)
         with self.assertRaises(ValueError):
-            resolve_sources([])
+            resolve_sources([], config)
 
     def test_list_sources_reports_key_state(self) -> None:
         infos = {i.name: i for i in list_sources(offline_config(semantic_scholar_api_key="k"))}
         self.assertEqual(infos["semantic_scholar"].note, "API key set")
         self.assertIn("no API key", infos["openalex"].note)
+        self.assertEqual(infos["google_ai"].note, "API key required, not found")
+        self.assertEqual(infos["arxiv"].note, "")
         self.assertEqual(infos["duckduckgo"].upstream, "bing")
 
     def test_list_sources_structured_fields(self) -> None:
         config = offline_config(default_sources=["academic"], source_weights={"arxiv": 0.5})
-        with patch.object(SOURCES["crossref"], "unavailable_reason", return_value="disabled"):
-            infos = {i.name: i for i in list_sources(config)}
+        infos = {i.name: i for i in list_sources(config)}
         google = infos["google_ai"]
-        self.assertEqual((google.available, google.usable, google.key_required, google.key_set, google.billed),
-                         (True, False, True, False, True))
+        self.assertEqual((google.usable, google.key_required, google.key_set, google.billed),
+                         (False, True, False, True))
         self.assertEqual((google.default_weight, google.weight), (2.0, 2.0))
-        self.assertEqual((infos["crossref"].available, infos["crossref"].usable), (False, False))
         wikipedia = infos["wikipedia"]
         self.assertEqual((wikipedia.usable, wikipedia.key_set, wikipedia.billed, wikipedia.in_default),
                          (True, None, False, False))
@@ -338,26 +382,66 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual({name: weights[name] for name in benchmarked}, benchmarked)
 
     def test_usable_sources(self) -> None:
-        with patch.object(SOURCES["crossref"], "unavailable_reason", return_value="disabled"):
-            names = usable_sources(offline_config())
-            infos = list_sources(offline_config(), usable_only=True)
+        names = usable_sources(offline_config())
+        infos = list_sources(offline_config(), usable_only=True)
         self.assertNotIn("google_ai", names)
-        self.assertNotIn("crossref", names)
         self.assertIn("wikipedia", names)
         self.assertEqual([i.name for i in infos], names)
         self.assertEqual(names, [n for n in SOURCES if n in names])
         self.assertIn("google_ai", usable_sources(offline_config(google_api_key="k")))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class SourceBaseTest(unittest.TestCase):
+    def test_a_key_shortens_the_interval_where_the_api_allows_it(self) -> None:
+        self.assertEqual(SOURCES["nvd"].interval(offline_config()), 6.0)
+        self.assertEqual(SOURCES["nvd"].interval(offline_config(nvd_api_key="k")), 0.6)
+        self.assertEqual(SOURCES["github"].interval(offline_config(github_token="t")), 2.0)
+        self.assertEqual(SOURCES["arxiv"].interval(offline_config()), 3.0)
+
+    def test_requests_are_spaced_by_the_interval_in_use(self) -> None:
+        source = SOURCES["nvd"]
+        with patch("webminisearch.sources.base.get_json", return_value={"totalResults": 0}), \
+                patch.object(source.throttle, "hold", wraps=source.throttle.hold) as hold, \
+                patch("webminisearch._net.time.sleep"):
+            source.search("openssl", 3, offline_config(nvd_api_key="k"))
+        hold.assert_called_once_with(0.6)
+
+    def test_an_answer_that_is_not_an_object_is_a_source_error(self) -> None:
+        for answer, kind in ((None, "null"), ([], "list")):
+            with self.subTest(kind=kind), patch("webminisearch.sources.base.get_json", return_value=answer):
+                with self.assertRaisesRegex(SourceError, f"JSON {kind} instead of an object"):
+                    SOURCES["hackernews"].search("q", 3, offline_config())
+
+    def test_run_cuts_and_marks_the_hits(self) -> None:
+        with patch.object(SOURCES["hackernews"], "search",
+                          return_value=[hit("https://a.org"), hit("https://b.org"), hit("https://c.org")]):
+            found = SOURCES["hackernews"].run("q", 2, offline_config())
+        self.assertEqual((found.query, found.source, found.kind), ("q", "hackernews", "technical"))
+        self.assertEqual([(h.url, h.rank, h.source, h.query) for h in found.hits],
+                         [("https://a.org", 1, "hackernews", "q"), ("https://b.org", 2, "hackernews", "q")])
+
+    def test_collect_unique_stops_when_the_list_is_full(self) -> None:
+        asked: list[int] = []
+
+        def batches():  # noqa: ANN202
+            for n in (1, 2, 3):
+                asked.append(n)
+                yield [hit(f"https://{n}.org"), hit("https://dup.org")]
+
+        self.assertEqual([h.url for h in collect_unique(batches(), 3)],
+                         ["https://1.org", "https://dup.org", "https://2.org"])
+        self.assertEqual(asked, [1, 2])
 
 
 class DuckDuckGoSourceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        no_throttle_waits(self)
+
     def test_request_uses_get_browser_agent_region_and_safesearch(self) -> None:
         page = (INPUT_DIR / "duckduckgo.html").read_bytes()
         with patch("webminisearch.sources.base.get", return_value=page) as fake:
-            hits = SOURCES["duckduckgo"].search("q", 2, offline_config(region="it-it", safesearch="off"))
+            hits = SOURCES["duckduckgo"].search(
+                "q", 2, offline_config(duckduckgo_region="it-it", duckduckgo_safesearch="off"))
         self.assertEqual(len(hits), 2)
         args, kwargs = fake.call_args
         self.assertEqual(args[0], "https://html.duckduckgo.com/html/")
@@ -405,19 +489,19 @@ class StackExchangeSourceTest(unittest.TestCase):
         config = offline_config(stackexchange_site="superuser", stackexchange_api_key="k")
         response = {"items": [], "backoff": 3}
         with patch.object(SOURCES["stackexchange"], "_get_json", return_value=response) as fake, \
-                patch("webminisearch.sources.stackexchange.time.sleep") as sleep:
+                patch.object(SOURCES["stackexchange"].throttle, "defer") as defer:
             SOURCES["stackexchange"].search("git undo", 4, config)
         params = fake.call_args.args[1]
         self.assertEqual((params["site"], params["key"], params["pagesize"], params["filter"]),
                          ("superuser", "k", 4, "withbody"))
-        sleep.assert_called_once_with(3)
+        defer.assert_called_once_with(3)
 
     def test_no_key_and_no_backoff(self) -> None:
         with patch.object(SOURCES["stackexchange"], "_get_json", return_value={"items": []}) as fake, \
-                patch("webminisearch.sources.stackexchange.time.sleep") as sleep:
+                patch.object(SOURCES["stackexchange"].throttle, "defer") as defer:
             SOURCES["stackexchange"].search("q", 2, offline_config())
         self.assertIsNone(fake.call_args.args[1]["key"])
-        sleep.assert_not_called()
+        defer.assert_not_called()
 
 
 class GitHubSourceTest(unittest.TestCase):
@@ -457,11 +541,6 @@ def _nvd_response(total: int, *ids: str) -> dict:
 
 
 class NvdSourceTest(unittest.TestCase):
-    def setUp(self) -> None:
-        sleeper = patch("webminisearch.sources.nvd.time.sleep")
-        self.sleep = sleeper.start()
-        self.addCleanup(sleeper.stop)
-
     def test_cve_ids_are_fetched_directly(self) -> None:
         with patch.object(SOURCES["nvd"], "_get_json",
                           side_effect=[_nvd_response(1, "CVE-2021-44228"), _nvd_response(1, "CVE-2024-3094")]) as fake:
@@ -471,7 +550,6 @@ class NvdSourceTest(unittest.TestCase):
                          [{"cveId": "CVE-2021-44228"}, {"cveId": "CVE-2024-3094"}])
         self.assertEqual(fake.call_args.kwargs["headers"], {"apiKey": "k"})
         self.assertEqual(len(hits), 2)
-        self.sleep.assert_called_once_with(6.0)
 
     def test_many_matches_fetch_the_newest_page_newest_first(self) -> None:
         responses = [_nvd_response(705, "CVE-1999-0428", "CVE-2000-0535"),
@@ -483,7 +561,6 @@ class NvdSourceTest(unittest.TestCase):
         self.assertEqual(second["startIndex"], 703)
         self.assertIsNone(fake.call_args.kwargs["headers"])
         self.assertEqual([h.url.rsplit("/", 1)[1] for h in hits], ["CVE-2026-2", "CVE-2026-1"])
-        self.sleep.assert_called_once_with(6.0)
 
     def test_one_page_of_matches_makes_one_request(self) -> None:
         with patch.object(SOURCES["nvd"], "_get_json",
@@ -491,12 +568,11 @@ class NvdSourceTest(unittest.TestCase):
             hits = SOURCES["nvd"].search("log4j jndi", 5, offline_config())
         self.assertEqual(fake.call_count, 1)
         self.assertEqual(hits[0].url.rsplit("/", 1)[1], "CVE-2022-1")
-        self.sleep.assert_not_called()
 
 
 class MediaWikiSourceTest(unittest.TestCase):
     def test_each_site_follows_the_wikimedia_language(self) -> None:
-        config = offline_config(wikipedia_language="it")
+        config = offline_config(wikimedia_language="it")
         cases = {"wikipedia": "https://it.wikipedia.org/w/api.php", "wiktionary": "https://it.wiktionary.org/w/api.php"}
         for name, url in cases.items():
             with self.subTest(source=name), \
@@ -510,6 +586,9 @@ class MediaWikiSourceTest(unittest.TestCase):
 
 
 class MinimumRetriesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        no_throttle_waits(self)
+
     def test_semantic_scholar_keeps_its_retries_when_config_has_none(self) -> None:
         config = offline_config(max_retries=0)
         with patch("webminisearch.sources.base.get_json", return_value={"data": []}) as fake:
@@ -518,3 +597,7 @@ class MinimumRetriesTest(unittest.TestCase):
             SOURCES["crossref"].search("q", 3, config)
             self.assertEqual(fake.call_args.kwargs["max_retries"], 0)
         self.assertEqual(SOURCES["semantic_scholar"].retries(offline_config(max_retries=5)), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

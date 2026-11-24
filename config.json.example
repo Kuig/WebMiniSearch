@@ -6,9 +6,9 @@
     "timeout": 20,
     "max_retries": 2,
     "max_workers": 8,
-    "region": "us-en",
-    "safesearch": "moderate",
-    "wikipedia_language": "en",
+    "duckduckgo_region": "us-en",
+    "duckduckgo_safesearch": "moderate",
+    "wikimedia_language": "en",
     "stackexchange_site": "stackoverflow",
     "google_ai_model": "gemini-3.5-flash",
     "google_ai_timeout": 60

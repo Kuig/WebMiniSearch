@@ -11,6 +11,7 @@ import os
 import re
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from typing import Any
 
 from webminisearch.logger import log_warning
 
@@ -21,15 +22,33 @@ _PLACEHOLDER_RE = re.compile(r"^your-.*-here$")
 
 SAFESEARCH_LEVELS: tuple[str, ...] = ("on", "moderate", "off")
 
-SECRET_ENV_VARS: dict[str, str] = {
-    "semantic_scholar_api_key": "SEMANTIC_SCHOLAR_API_KEY",
-    "openalex_api_key": "OPENALEX_API_KEY",
-    "google_api_key": "GOOGLE_API_KEY",
-    "stackexchange_api_key": "STACKEXCHANGE_API_KEY",
-    "github_token": "GITHUB_TOKEN",
-    "nvd_api_key": "NVD_API_KEY",
+SETTING_BOUNDS: dict[str, tuple[int, int]] = {
+    "max_results": (1, 100),
+    "rrf_k": (0, 1000),
+    "timeout": (1, 600),
+    "max_retries": (0, 10),
+    "max_workers": (1, 64),
+    "google_ai_timeout": (1, 600),
 }
-"""Credential fields of :class:`SearchConfig` and the environment variable that overrides each."""
+"""Inclusive range of every integer setting, shared by :meth:`SearchConfig.validate` and the GUI."""
+
+WEIGHT_BOUNDS: tuple[float, float] = (0.0, 10.0)
+"""Inclusive range of a value in ``source_weights``."""
+
+_TEXT_SETTINGS = ("duckduckgo_region", "duckduckgo_safesearch", "wikimedia_language",
+                  "stackexchange_site", "google_ai_model")
+
+
+def _secret(env_var: str, client_resolved: bool = False) -> Any:
+    """Declare a credential field and the environment variable that overrides it.
+
+    Args:
+        env_var: The environment variable.
+        client_resolved: The key is sent by the AI client, which reads it on
+            its own from the variable or from ``secrets.json`` in the current
+            working directory; its state is computed the same way.
+    """
+    return field(default=None, metadata={"env": env_var, "client_resolved": client_resolved})
 
 
 def _resolve(path: str | Path | None, file_name: str) -> Path:
@@ -53,15 +72,37 @@ def config_path(path: str | Path | None = None) -> Path:
 
 
 def _read_json_object(path: Path) -> dict:
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"{path} must contain a JSON object")
     return data
 
 
+def _existing(path: str | Path | None, file_name: str, what: str) -> Path | None:
+    """Return the file to read, ``None`` when an implicit one is absent.
+
+    Raises:
+        FileNotFoundError: When an explicit ``path`` does not exist.
+    """
+    resolved = _resolve(path, file_name)
+    if resolved.exists():
+        return resolved
+    if path is not None:
+        raise FileNotFoundError(f"{what} not found: {resolved}")
+    return None
+
+
 def load_secrets(path: str | Path | None = None) -> dict[str, str]:
     """Load API keys from environment variables and ``secrets.json``.
+
+    A key the AI client sends itself (``google_api_key``) is read as the
+    client reads it: from its environment variable, or from ``secrets.json``
+    in the current working directory, whatever ``path`` says. Its state then
+    matches what the client will find.
 
     Args:
         path: Explicit path to the secrets file. ``None`` looks in the current
@@ -70,17 +111,24 @@ def load_secrets(path: str | Path | None = None) -> dict[str, str]:
     Returns:
         A mapping from credential field name to key, holding only the keys
         that are set. Environment variables take precedence over the file.
+
+    Raises:
+        FileNotFoundError: When an explicit ``path`` does not exist.
+        ValueError: When a file is not a JSON object.
     """
-    resolved = _resolve(path, "secrets.json")
+    resolved = _existing(path, "secrets.json", "Secrets file")
     file_data: dict = {}
-    if resolved.exists():
+    if resolved is not None:
         file_data = _read_json_object(resolved)
         unknown = sorted(set(file_data) - set(SECRET_ENV_VARS))
         if unknown:
             log_warning(f"Ignoring unknown keys in {resolved}: {', '.join(unknown)}")
+    client_file = Path.cwd() / "secrets.json"
+    client_data = _read_json_object(client_file) if client_file.exists() else {}
     secrets: dict[str, str] = {}
     for name, env_var in SECRET_ENV_VARS.items():
-        value = os.environ.get(env_var) or file_data.get(name)
+        stored = client_data if name in CLIENT_RESOLVED_SECRETS else file_data
+        value = os.environ.get(env_var) or stored.get(name)
         if not isinstance(value, str) or not value.strip():
             continue
         if _PLACEHOLDER_RE.match(value.strip()):
@@ -104,14 +152,15 @@ class SearchConfig:
         timeout: Network timeout in seconds for each request.
         max_retries: Retries on rate limits, server errors and dropped connections.
         max_workers: Parallel (query, source) requests.
-        region: DuckDuckGo region code, such as ``us-en`` or ``it-it``.
-        safesearch: DuckDuckGo safe search: ``on``, ``moderate`` or ``off``.
-        wikipedia_language: Language of the Wikimedia sources, such as ``en`` or
+        duckduckgo_region: DuckDuckGo region code, such as ``us-en`` or ``it-it``.
+        duckduckgo_safesearch: DuckDuckGo safe search: ``on``, ``moderate`` or ``off``.
+        wikimedia_language: Language of the Wikimedia sources, such as ``en`` or
             ``it``: the Wikipedia and Wiktionary edition, and the Wikidata label language.
         stackexchange_site: Stack Exchange site searched by ``stackexchange``,
             such as ``stackoverflow`` or ``superuser``.
         google_ai_model: Gemini model used by the ``google_ai`` source.
-        google_ai_timeout: Seconds allowed for one Gemini call, searches included.
+        google_ai_timeout: Seconds allowed for each attempt of a Gemini call,
+            searches included; a retried call can take a multiple of it.
         semantic_scholar_api_key: Semantic Scholar key (from secrets only).
         openalex_api_key: OpenAlex key (from secrets only).
         google_api_key: Google AI key (from secrets only). Shown for its state;
@@ -130,18 +179,18 @@ class SearchConfig:
     timeout: int = 20
     max_retries: int = 2
     max_workers: int = 8
-    region: str = "us-en"
-    safesearch: str = "moderate"
-    wikipedia_language: str = "en"
+    duckduckgo_region: str = "us-en"
+    duckduckgo_safesearch: str = "moderate"
+    wikimedia_language: str = "en"
     stackexchange_site: str = "stackoverflow"
     google_ai_model: str = "gemini-3.5-flash"
     google_ai_timeout: int = 60
-    semantic_scholar_api_key: str | None = None
-    openalex_api_key: str | None = None
-    google_api_key: str | None = None
-    stackexchange_api_key: str | None = None
-    github_token: str | None = None
-    nvd_api_key: str | None = None
+    semantic_scholar_api_key: str | None = _secret("SEMANTIC_SCHOLAR_API_KEY")
+    openalex_api_key: str | None = _secret("OPENALEX_API_KEY")
+    google_api_key: str | None = _secret("GOOGLE_API_KEY", client_resolved=True)
+    stackexchange_api_key: str | None = _secret("STACKEXCHANGE_API_KEY")
+    github_token: str | None = _secret("GITHUB_TOKEN")
+    nvd_api_key: str | None = _secret("NVD_API_KEY")
 
     @classmethod
     def load(
@@ -160,10 +209,14 @@ class SearchConfig:
             A SearchConfig populated from the file, falling back to field
             defaults for any missing key, with credentials from
             :func:`load_secrets`.
+
+        Raises:
+            FileNotFoundError: When an explicit path does not exist.
+            ValueError: When a file is not a JSON object.
         """
-        resolved = config_path(path)
+        resolved = _existing(path, "config.json", "Configuration file")
         known: dict = {}
-        if resolved.exists():
+        if resolved is not None:
             data = _read_json_object(resolved)
             settings = {f.name for f in fields(cls)} - set(SECRET_ENV_VARS)
             known = {k: v for k, v in data.items() if k in settings}
@@ -193,32 +246,50 @@ class SearchConfig:
         return target
 
     def validate(self) -> None:
-        """Check that the numeric settings are usable.
+        """Check the type and range of every setting.
 
         Raises:
-            ValueError: If a setting is out of range.
+            ValueError: If a setting has the wrong type or is out of range.
         """
-        if not 1 <= self.max_results <= 100:
-            raise ValueError(f"max_results must be between 1 and 100, got {self.max_results}")
-        if self.rrf_k < 0:
-            raise ValueError(f"rrf_k must be zero or positive, got {self.rrf_k}")
-        if self.timeout <= 0:
-            raise ValueError(f"timeout must be positive, got {self.timeout}")
+        for name, (low, high) in SETTING_BOUNDS.items():
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{name} must be an integer, got {value!r}")
+            if not low <= value <= high:
+                raise ValueError(f"{name} must be between {low} and {high}, got {value}")
+        for name in _TEXT_SETTINGS:
+            if not isinstance(getattr(self, name), str):
+                raise ValueError(f"{name} must be a string, got {getattr(self, name)!r}")
+        if not isinstance(self.default_sources, list) or not all(isinstance(n, str) for n in self.default_sources):
+            raise ValueError(f"default_sources must be a list of names, got {self.default_sources!r}")
         if not self.google_ai_model.strip():
             raise ValueError("google_ai_model must not be empty")
-        if self.google_ai_timeout <= 0:
-            raise ValueError(f"google_ai_timeout must be positive, got {self.google_ai_timeout}")
-        if self.max_retries < 0:
-            raise ValueError(f"max_retries must be zero or positive, got {self.max_retries}")
-        if self.max_workers < 1:
-            raise ValueError(f"max_workers must be at least 1, got {self.max_workers}")
-        if self.safesearch not in SAFESEARCH_LEVELS:
-            raise ValueError(f"safesearch must be one of {', '.join(SAFESEARCH_LEVELS)}, got {self.safesearch!r}")
-        if not _LANGUAGE_RE.match(self.wikipedia_language):
-            raise ValueError(f"wikipedia_language must be a language code such as 'en', got {self.wikipedia_language!r}")
+        if self.duckduckgo_safesearch not in SAFESEARCH_LEVELS:
+            raise ValueError(f"duckduckgo_safesearch must be one of {', '.join(SAFESEARCH_LEVELS)}, "
+                             f"got {self.duckduckgo_safesearch!r}")
+        if not _LANGUAGE_RE.match(self.wikimedia_language):
+            raise ValueError(f"wikimedia_language must be a language code such as 'en', "
+                             f"got {self.wikimedia_language!r}")
         if not _SITE_RE.match(self.stackexchange_site):
             raise ValueError(f"stackexchange_site must be a site name such as 'stackoverflow', "
                              f"got {self.stackexchange_site!r}")
-        negative = sorted(name for name, weight in self.source_weights.items() if weight < 0)
-        if negative:
-            raise ValueError(f"source_weights must not be negative: {', '.join(negative)}")
+        self._validate_weights()
+
+    def _validate_weights(self) -> None:
+        if not isinstance(self.source_weights, dict):
+            raise ValueError(f"source_weights must map source names to numbers, got {self.source_weights!r}")
+        low, high = WEIGHT_BOUNDS
+        for name, weight in self.source_weights.items():
+            if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+                raise ValueError(f"source_weights[{name!r}] must be a number, got {weight!r}")
+            if not low <= weight <= high:
+                raise ValueError(f"source_weights[{name!r}] must be between {low:g} and {high:g}, got {weight}")
+
+
+SECRET_ENV_VARS: dict[str, str] = {f.name: f.metadata["env"] for f in fields(SearchConfig) if "env" in f.metadata}
+"""Credential fields of :class:`SearchConfig` and the environment variable that overrides each."""
+
+CLIENT_RESOLVED_SECRETS: frozenset[str] = frozenset(
+    f.name for f in fields(SearchConfig) if f.metadata.get("client_resolved")
+)
+"""Credentials the AI client reads on its own, from the environment or ``secrets.json`` in the working directory."""

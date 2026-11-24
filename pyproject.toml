@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "webminisearch"
 version = "0.1.0"
-description = "WebMiniSearch: minimal multi-source search (web engines, Wikipedia, academic indexes) with per-list and fused global ranking."
+description = "WebMiniSearch: minimal multi-source search (web, encyclopedias, scholarly indexes, developer sites, standards and CVE records) with per-list and fused global ranking."
 readme = "README.md"
 license = "MIT"
 authors = [
@@ -19,7 +19,7 @@ dependencies = [
     "certifi>=2024.7.4",
     "unified-ai-client>=0.9.0",
 ]
-keywords = ["search", "web-search", "metasearch", "duckduckgo", "wikipedia", "arxiv", "semantic-scholar", "openalex", "crossref", "rank-fusion", "mcp", "streamlit"]
+keywords = ["search", "web-search", "metasearch", "duckduckgo", "wikipedia", "arxiv", "semantic-scholar", "openalex", "crossref", "stack-exchange", "rfc", "cve", "bibtex", "rank-fusion", "mcp", "streamlit"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

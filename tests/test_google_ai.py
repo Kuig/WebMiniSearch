@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import unittest
 import urllib.error
 from email.message import Message
@@ -13,8 +14,8 @@ from unified_ai_client import AiResponse, Grounding, WebSource
 from webminisearch import ai_client
 from webminisearch._net import resolve_redirect
 from webminisearch.engine import search
-from webminisearch.fusion import ResultList, fuse
-from webminisearch.models import SearchHit
+from webminisearch.fusion import fuse
+from webminisearch.models import ResultList, SearchHit
 from webminisearch.render import render_markdown
 from webminisearch.sources import GROUPS, SOURCES, resolve_sources
 from webminisearch.sources.base import SourceError
@@ -41,6 +42,11 @@ class GroundingTest(unittest.TestCase):
         self.assertEqual([h.url for h in hits], ["https://site.org/r1", "https://site.org/r2", "https://site.org/r3"])
         self.assertTrue(all(h.title == "" for h in hits))
         self.assertEqual(hits_from_grounding(None), [])
+
+    def test_an_unresolved_redirect_keeps_googles_domain_as_title(self) -> None:
+        grounding = gemini_response([REDIRECT, "https://site.org/x"]).grounding
+        hits = hits_from_grounding(grounding, resolve=lambda u: u)
+        self.assertEqual([(h.url, h.title) for h in hits], [(REDIRECT, "example.org"), ("https://site.org/x", "")])
 
     def test_untitled_result_takes_the_domain_and_merges_with_other_sources(self) -> None:
         lists = [
@@ -88,21 +94,19 @@ class GoogleAiSourceTest(unittest.TestCase):
         resolver = patch("webminisearch.sources.google_ai.resolve_source_url", side_effect=lambda u: u)
         resolver.start()
         self.addCleanup(resolver.stop)
-        applied = patch.object(ai_client, "_applied", None)
-        applied.start()
-        self.addCleanup(applied.stop)
-        self.configure = patch("unified_ai_client.configure_provider")
-        self.configure_mock = self.configure.start()
-        self.addCleanup(self.configure.stop)
+        self.key = offline_config(google_api_key="k")
 
     def test_call_and_answer(self) -> None:
         urls = [f"https://site{i}.org/" for i in range(5)]
         with patch("unified_ai_client.call_ai", return_value=gemini_response(urls)) as call:
-            hits, answer = SOURCES["google_ai"].search_with_answer("rag", 2, offline_config(google_ai_model="m"))
+            found = SOURCES["google_ai"].run("rag", 2, offline_config(google_ai_model="m", google_ai_timeout=45))
         kwargs = call.call_args.kwargs
         self.assertEqual((kwargs["provider"], kwargs["model"], kwargs["web_search"]), ("google", "m", True))
+        self.assertEqual(kwargs["timeout"], 45)
         self.assertIn("rag", kwargs["prompt"])
-        self.assertEqual(len(hits), 5)
+        self.assertEqual(len(found.hits), 5)  # every cited page is kept
+        self.assertEqual([h.rank for h in found.hits], [1, 2, 3, 4, 5])
+        answer = found.answer
         self.assertEqual(answer.text, "RAG combines retrieval and generation.")
         self.assertEqual(answer.search_queries, ["retrieval augmented generation"])
         self.assertIn("suggestions", answer.search_suggestions)
@@ -112,12 +116,21 @@ class GoogleAiSourceTest(unittest.TestCase):
             with self.assertRaisesRegex(SourceError, "RuntimeError: quota"):
                 SOURCES["google_ai"].search("rag", 5, offline_config())
 
+    def test_client_config_warnings_are_quieted_in_library_use(self) -> None:
+        config_logger = logging.getLogger("unified_ai_client.config")
+        previous = config_logger.level
+        self.addCleanup(config_logger.setLevel, previous)
+        config_logger.setLevel(logging.NOTSET)
+        with patch("unified_ai_client.call_ai", return_value=gemini_response([])):
+            SOURCES["google_ai"].run("rag", 2, self.key)
+        self.assertEqual(config_logger.level, logging.ERROR)
+
     def test_engine_keeps_all_hits_doubles_weight_and_collects_answers(self) -> None:
         urls = [f"https://g{i}.org/" for i in range(4)]
         other = FakeSource("other", {"rag": [hit(f"https://o{i}.org/") for i in range(4)]})
         with patch.dict(SOURCES, {"other": other}), \
                 patch("unified_ai_client.call_ai", return_value=gemini_response(urls)):
-            report = search("rag", ["google_ai", "other"], max_results=2, config=offline_config())
+            report = search("rag", ["google_ai", "other"], max_results=2, config=self.key)
         by_source = {}
         for r in report.results:
             for s in r.sources:
@@ -127,26 +140,30 @@ class GoogleAiSourceTest(unittest.TestCase):
         self.assertEqual(top.url, "https://g0.org/")
         self.assertAlmostEqual(top.score, 2.0 / 61)
         self.assertEqual([a.query for a in report.answers], ["rag"])
-        self.configure_mock.assert_called_once_with("google", timeout=60)
+        self.assertEqual(report.results[0].kinds, ["ai"])
 
-    def test_weight_override_and_single_registration(self) -> None:
+    def test_weight_override(self) -> None:
         with patch("unified_ai_client.call_ai", return_value=gemini_response(["https://g.org/"])):
-            config = offline_config(source_weights={"google_ai": 0.5})
+            config = offline_config(source_weights={"google_ai": 0.5}, google_api_key="k")
             first = search("rag", ["google_ai"], config=config)
-            search("again", ["google_ai"], config=config)
         self.assertAlmostEqual(first.results[0].score, 0.5 / 61)
-        self.configure_mock.assert_called_once()
+
+    def test_without_its_key_the_source_is_refused(self) -> None:
+        with patch("unified_ai_client.call_ai") as call:
+            with self.assertRaisesRegex(ValueError, "needs an API key"):
+                search("rag", ["google_ai"], config=offline_config())
+        call.assert_not_called()
 
     def test_answer_without_sources_is_kept(self) -> None:
         empty = AiResponse(text="I know this.", grounding=Grounding())
         with patch("unified_ai_client.call_ai", return_value=empty):
-            report = search("rag", ["google_ai"], config=offline_config())
+            report = search("rag", ["google_ai"], config=self.key)
         self.assertEqual(report.results, [])
         self.assertEqual(report.answers[0].text, "I know this.")
 
     def test_rendering(self) -> None:
         with patch("unified_ai_client.call_ai", return_value=gemini_response(["https://g.org/"])):
-            report = search("rag", ["google_ai"], config=offline_config())
+            report = search("rag", ["google_ai"], config=self.key)
         text = render_markdown(report)
         self.assertIn("## AI answers", text)
         self.assertIn("### q1 `rag` (google_ai)", text)
@@ -183,7 +200,7 @@ class GroupsTest(unittest.TestCase):
         self.assertEqual(GROUPS["ai"], ["google_ai"])
         self.assertIn("google_ai", GROUPS["all"])
         self.assertNotIn("google_ai", GROUPS["web"])
-        defaults = [s.name for s in resolve_sources(offline_config().default_sources)]
+        defaults = [s.name for s in resolve_sources(offline_config().default_sources, offline_config())]
         self.assertNotIn("google_ai", defaults)
 
 

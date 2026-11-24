@@ -8,8 +8,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from webminisearch import logger
+from webminisearch.config import SETTING_BOUNDS
 from webminisearch.logger import log_error, log_save
-from webminisearch.mcp_tools import OUTPUT_FORMATS, SEARCH_FORMATS
+from webminisearch.render import REPORT_FORMATS, SOURCE_FORMATS
 
 
 def _write_output(text: str, output: str | None) -> None:
@@ -23,6 +24,21 @@ def _write_output(text: str, output: str | None) -> None:
     log_save(f"Saved to {path}")
 
 
+def _fail(exc: Exception) -> None:
+    from webminisearch.engine import describe_error
+
+    log_error(f"Error: {describe_error(exc)}")
+    sys.exit(1)
+
+
+def _bibtex_mode(args: argparse.Namespace) -> str:
+    """Map the ``--bibtex`` and ``--bibtex-abstracts`` flags onto the search's BibTeX mode."""
+    from webminisearch.render import bibtex_for_format
+
+    asked = "abstracts" if args.bibtex_abstracts else "entries" if args.bibtex else "off"
+    return bibtex_for_format(args.format, asked)
+
+
 def cmd_search(args: argparse.Namespace) -> None:
     """Handle the search subcommand.
 
@@ -34,7 +50,7 @@ def cmd_search(args: argparse.Namespace) -> None:
     """
     from webminisearch.config import SearchConfig
     from webminisearch.engine import search
-    from webminisearch.render import render_bibtex, render_markdown
+    from webminisearch.render import render_report
 
     if args.output is None:
         logger.set_backend("mcp")
@@ -42,16 +58,10 @@ def cmd_search(args: argparse.Namespace) -> None:
         config = SearchConfig.load(args.config)
         if args.rrf_k is not None:
             config = replace(config, rrf_k=args.rrf_k)
-        report = search(args.queries, args.sources, args.max_results, config,
-                        bibtex=args.bibtex or args.format == "bibtex", bibtex_abstracts=args.bibtex_abstracts)
-        if args.format == "bibtex":
-            text = render_bibtex(report)
-        else:
-            text = report.to_json() + "\n" if args.format == "json" else render_markdown(report)
-        _write_output(text, args.output)
+        report = search(args.queries, args.sources, args.max_results, config, bibtex=_bibtex_mode(args))
+        _write_output(render_report(report, args.format), args.output)
     except Exception as exc:
-        log_error(f"Error: {exc}")
-        sys.exit(1)
+        _fail(exc)
 
 
 def cmd_sources(args: argparse.Namespace) -> None:
@@ -61,16 +71,14 @@ def cmd_sources(args: argparse.Namespace) -> None:
         args: Parsed argument namespace.
     """
     from webminisearch.config import SearchConfig
-    from webminisearch.render import render_sources, render_sources_json
-    from webminisearch.sources import GROUPS, list_sources
+    from webminisearch.render import render_source_list
+    from webminisearch.sources import list_sources
 
     try:
         infos = list_sources(SearchConfig.load(args.config), usable_only=args.usable_only)
-        text = render_sources_json(infos, GROUPS) + "\n" if args.format == "json" else render_sources(infos, GROUPS)
-        _write_output(text, None)
+        _write_output(render_source_list(infos, args.format), None)
     except Exception as exc:
-        log_error(f"Error: {exc}")
-        sys.exit(1)
+        _fail(exc)
 
 
 def cmd_mcp(args: argparse.Namespace) -> None:
@@ -111,7 +119,8 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="webminisearch",
-        description="Search web engines, Wikipedia and academic indexes; rank the merged results.",
+        description="Search the web, encyclopedias, scholarly indexes, developer sites, standards and CVE "
+                    "records; rank the merged results.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -121,9 +130,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--sources", nargs="+", default=None,
         help="Source or group names (see 'webminisearch sources'). Default: default_sources in config.json.",
     )
+    low, high = SETTING_BOUNDS["max_results"]
     search_parser.add_argument("--max-results", type=int, default=None,
-                               help="Results per source and query, 1 to 100. Default: max_results in config.json.")
-    search_parser.add_argument("--format", choices=SEARCH_FORMATS, default="markdown",
+                               help=f"Results per source and query, {low} to {high}. "
+                                    "Default: max_results in config.json.")
+    search_parser.add_argument("--format", choices=list(REPORT_FORMATS), default="markdown",
                                help="Report format; 'bibtex' writes a .bib file with one entry per result.")
     search_parser.add_argument("--bibtex", action="store_true",
                                help="Add a BibTeX entry to every result: DOI metadata, else the sources' "
@@ -138,9 +149,9 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.set_defaults(func=cmd_search)
 
     sources_parser = subparsers.add_parser("sources", help="List sources, groups and API key state.")
-    sources_parser.add_argument("--format", choices=OUTPUT_FORMATS, default="markdown", help="Output format.")
+    sources_parser.add_argument("--format", choices=list(SOURCE_FORMATS), default="markdown", help="Output format.")
     sources_parser.add_argument("--usable-only", action="store_true",
-                                help="List only the sources a search would try now (supported, API key set if needed).")
+                                help="List only the sources a search can use now (API key set if needed).")
     sources_parser.add_argument("--config", default=None, help="Path to config.json.")
     sources_parser.set_defaults(func=cmd_sources)
 
@@ -156,6 +167,7 @@ def main() -> None:
     """Parse arguments and dispatch to the subcommand handler."""
     from webminisearch.ai_client import prepare_ai_process
 
+    logger.ensure_utf8_streams()
     prepare_ai_process()
     args = build_parser().parse_args()
     args.func(args)

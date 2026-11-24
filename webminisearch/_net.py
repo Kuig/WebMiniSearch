@@ -6,6 +6,7 @@ the User-Agent, timeouts and retries are configured in one place.
 from __future__ import annotations
 
 import gzip
+import http.client
 import json
 import ssl
 import threading
@@ -13,8 +14,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
-from typing import Any
+from typing import Any, TypeVar
+
+T = TypeVar("T")
 
 from webminisearch.logger import log_warning
 
@@ -67,9 +72,15 @@ def ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
-def _retry_delay(attempt: int, retry_after: str | None) -> float:
+def _retry_delay(attempt: int, retry_after: str | None) -> float | None:
+    """Return the seconds to wait before the next attempt, or ``None`` when waiting is pointless.
+
+    A ``Retry-After`` longer than :data:`_MAX_RETRY_AFTER` means the quota is
+    gone for a while: retrying sooner would only be refused again.
+    """
     if retry_after and retry_after.strip().isdigit():
-        return min(float(retry_after), _MAX_RETRY_AFTER)
+        seconds = float(retry_after)
+        return seconds if seconds <= _MAX_RETRY_AFTER else None
     return _BASE_DELAY * 2**attempt
 
 
@@ -96,6 +107,36 @@ def _status_message(exc: urllib.error.HTTPError) -> str:
     return f"{message}: {detail}" if detail else message
 
 
+def _network_reason(exc: BaseException) -> str:
+    return str(getattr(exc, "reason", None) or exc) or type(exc).__name__
+
+
+def _with_retries(attempt_once: Callable[[], T], max_retries: int) -> T:
+    """Run one request, retrying on rate limits, server errors and dropped connections.
+
+    A read that breaks halfway (``IncompleteRead``, a TLS error) counts as a
+    dropped connection, like a refused one.
+    """
+    for attempt in range(max_retries + 1):
+        try:
+            return attempt_once()
+        except urllib.error.HTTPError as exc:
+            with exc:
+                message = _status_message(exc)
+                if exc.code not in _RETRYABLE_STATUS or attempt == max_retries:
+                    raise HttpError(message, exc.code) from exc
+                retry_after = exc.headers.get("Retry-After")
+                delay = _retry_delay(attempt, retry_after)
+                if delay is None:
+                    raise HttpError(f"{message} (asked to retry after {retry_after} s)", exc.code) from exc
+        except (http.client.HTTPException, OSError) as exc:
+            if attempt == max_retries:
+                raise HttpError(f"Network error: {_network_reason(exc)}") from exc
+            delay = _retry_delay(attempt, None)
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
 def get(
     url: str,
     params: dict[str, Any] | None = None,
@@ -105,6 +146,9 @@ def get(
     user_agent: str = USER_AGENT,
 ) -> bytes:
     """GET a URL, retrying on rate limits, server errors and dropped connections.
+
+    A ``Retry-After`` of more than ten seconds is not waited for: the request
+    fails at once, since a retry would be refused again.
 
     Args:
         url: Base URL.
@@ -126,22 +170,12 @@ def get(
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         url = f"{url}?{query}"
     request = urllib.request.Request(url, headers={"User-Agent": user_agent, **(headers or {})})
-    for attempt in range(max_retries + 1):
-        try:
-            with urllib.request.urlopen(request, timeout=timeout, context=ssl_context()) as response:
-                return _body(response.read(), response.headers.get("Content-Encoding"))
-        except urllib.error.HTTPError as exc:
-            with exc:
-                if exc.code not in _RETRYABLE_STATUS or attempt == max_retries:
-                    raise HttpError(_status_message(exc), exc.code) from exc
-                delay = _retry_delay(attempt, exc.headers.get("Retry-After"))
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-            if attempt == max_retries:
-                reason = getattr(exc, "reason", exc)
-                raise HttpError(f"Network error: {reason}") from exc
-            delay = _retry_delay(attempt, None)
-        time.sleep(delay)
-    raise AssertionError("unreachable")
+
+    def attempt_once() -> bytes:
+        with urllib.request.urlopen(request, timeout=timeout, context=ssl_context()) as response:
+            return _body(response.read(), response.headers.get("Content-Encoding"))
+
+    return _with_retries(attempt_once, max_retries)
 
 
 def get_json(url: str, params: dict[str, Any] | None = None, **kwargs: Any) -> Any:
@@ -166,31 +200,51 @@ def get_json(url: str, params: dict[str, Any] | None = None, **kwargs: Any) -> A
 
 
 class Throttle:
-    """Serialise calls across threads, spaced by a minimum interval.
+    """Serialise requests across threads, spaced by a minimum interval.
 
-    Used as a context manager around a request: the block runs only after
-    ``min_interval`` seconds have passed since the previous block ended, and
-    no two blocks run at once, which is what APIs with a concurrency limit of
-    one expect. An interval of zero means no throttling at all.
+    :meth:`hold` wraps one request: the block runs only after the interval
+    has passed since the previous block ended, and no two blocks run at once,
+    which is what APIs with a concurrency limit of one expect. An interval of
+    zero means no throttling, unless :meth:`defer` asked for a pause.
+
+    Args:
+        min_interval: Interval used when :meth:`hold` is given none.
     """
 
-    def __init__(self, min_interval: float) -> None:
+    def __init__(self, min_interval: float = 0.0) -> None:
         self.min_interval = min_interval
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._last = 0.0
+        self._not_before = 0.0
 
-    def __enter__(self) -> Throttle:
-        if self.min_interval > 0:
-            self._lock.acquire()
-            remaining = self._last + self.min_interval - time.monotonic()
-            if remaining > 0:
-                time.sleep(remaining)
-        return self
+    @contextmanager
+    def hold(self, interval: float | None = None) -> Iterator[None]:
+        """Run the block once the interval, and any pause asked by :meth:`defer`, has passed.
 
-    def __exit__(self, *exc_info: object) -> None:
-        if self.min_interval > 0:
-            self._last = time.monotonic()
-            self._lock.release()
+        Args:
+            interval: Seconds since the previous block; ``None`` uses ``min_interval``.
+        """
+        interval = self.min_interval if interval is None else interval
+        if interval <= 0 and self._not_before <= time.monotonic():
+            yield
+            return
+        with self._lock:
+            wait = max(self._last + interval, self._not_before) - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                yield
+            finally:
+                self._last = time.monotonic()
+
+    def defer(self, seconds: float) -> None:
+        """Make the next block wait at least ``seconds`` from now, as an API's backoff asks.
+
+        Args:
+            seconds: The pause.
+        """
+        with self._lock:
+            self._not_before = max(self._not_before, time.monotonic() + seconds)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -198,15 +252,19 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def head_location(url: str, headers: dict[str, str] | None = None, timeout: float = 10) -> str | None:
+def head_location(
+    url: str, headers: dict[str, str] | None = None, timeout: float = 10, max_retries: int = 0,
+) -> str | None:
     """Send one HEAD request and return where it redirects, without following it.
 
     The target is never requested, so a redirect to a page downloads nothing.
+    Rate limits, server errors and dropped connections are retried as :func:`get` does.
 
     Args:
         url: The URL to ask.
         headers: Extra request headers, such as ``Accept`` for content negotiation.
         timeout: Socket timeout in seconds.
+        max_retries: Retries after the first attempt.
 
     Returns:
         The absolute ``Location`` of a redirect, or ``None`` when the answer is not one.
@@ -217,21 +275,24 @@ def head_location(url: str, headers: dict[str, str] | None = None, timeout: floa
     opener = urllib.request.build_opener(
         _NoRedirect(), urllib.request.HTTPSHandler(context=ssl_context())
     )
-    request_headers = {"User-Agent": USER_AGENT, **(headers or {})}
     try:
-        request = urllib.request.Request(url, method="HEAD", headers=request_headers)
-        with opener.open(request, timeout=timeout):
-            return None
-    except urllib.error.HTTPError as exc:
-        with exc:
-            if 300 <= exc.code < 400:
-                location = exc.headers.get("Location")
-                return urllib.parse.urljoin(url, location) if location else None
-            raise HttpError(f"HTTP {exc.code} {exc.reason or ''}".strip(), exc.code) from exc
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-        raise HttpError(f"Network error: {getattr(exc, 'reason', exc)}") from exc
+        request = urllib.request.Request(url, method="HEAD",
+                                         headers={"User-Agent": USER_AGENT, **(headers or {})})
     except ValueError as exc:
         raise HttpError(f"Invalid URL: {exc}") from exc
+
+    def attempt_once() -> str | None:
+        try:
+            with opener.open(request, timeout=timeout):
+                return None
+        except urllib.error.HTTPError as exc:
+            if not 300 <= exc.code < 400:
+                raise
+            with exc:
+                location = exc.headers.get("Location")
+                return urllib.parse.urljoin(url, location) if location else None
+
+    return _with_retries(attempt_once, max_retries)
 
 
 def resolve_redirect(url: str, timeout: float = 10) -> str:

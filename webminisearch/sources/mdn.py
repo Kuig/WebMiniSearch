@@ -5,7 +5,8 @@ from typing import Any
 
 from webminisearch.config import SearchConfig
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import SNIPPET_MAX_CHARS, Source, SourceError, plain_text
+from webminisearch.sources.base import Source, SourceError
+from webminisearch.text import SNIPPET_MAX_CHARS, plain_text
 
 SITE = "https://developer.mozilla.org"
 

@@ -5,7 +5,8 @@ from typing import Any
 
 from webminisearch.config import SearchConfig
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import Source, fact_snippet, parse_count, parse_year, plain_text
+from webminisearch.sources.base import Source
+from webminisearch.text import fact_snippet, parse_count, parse_year, plain_text
 
 ITEM_URL = "https://news.ycombinator.com/item?id="
 

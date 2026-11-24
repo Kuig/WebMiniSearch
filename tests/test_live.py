@@ -19,10 +19,10 @@ class LiveTest(unittest.TestCase):
         config = SearchConfig.load()
         for name in ("wikipedia", "arxiv", "semantic_scholar", "openalex", "crossref", "europe_pmc"):
             source = SOURCES[name]
-            if source.key_field and not getattr(config, source.key_field):
+            if source.key_state(config) == "optional_missing":
                 continue  # anonymous access to these APIs is throttled hard and fails often
-            with self.subTest(source=name), source.throttle:
-                hits = source.search("retrieval augmented generation", 3, config)
+            with self.subTest(source=name):
+                hits = source.run("retrieval augmented generation", 3, config).hits
                 self.assertTrue(hits)
                 self.assertTrue(all(h.url and h.title for h in hits))
                 if name in ("semantic_scholar", "openalex", "crossref", "europe_pmc"):
@@ -36,16 +36,13 @@ class LiveTest(unittest.TestCase):
             "ietf_rfc": "HTTP semantics", "nvd": "openssl heartbleed",
         }
         for name, query in queries.items():
-            source = SOURCES[name]
-            with self.subTest(source=name), source.throttle:
-                hits = source.search(query, 3, config)
+            with self.subTest(source=name):
+                hits = SOURCES[name].run(query, 3, config).hits
                 self.assertTrue(hits)
                 self.assertTrue(all(h.url.startswith("http") and h.title for h in hits))
 
     def test_duckduckgo_answers(self) -> None:
-        source = SOURCES["duckduckgo"]
-        with source.throttle:
-            hits = source.search("retrieval augmented generation", 5, SearchConfig.load())
+        hits = SOURCES["duckduckgo"].run("retrieval augmented generation", 5, SearchConfig.load()).hits
         self.assertEqual(len(hits), 5)
         self.assertTrue(all(h.url.startswith("http") and "duckduckgo.com" not in h.url for h in hits))
 
@@ -55,7 +52,7 @@ class LiveTest(unittest.TestCase):
 
         def result(**fields: object) -> RankedResult:
             return RankedResult(key="k", global_rank=1, score=0.1, title="t", url="https://x.org", snippet="",
-                                appearances=1, sources=["crossref"], per_query=[], **fields)
+                                appearances=1, sources=["crossref"], per_query=[], kinds=["academic"], **fields)
 
         article, preprint = result(doi="10.1038/nature14539"), result(arxiv_id="2005.11401")
         attach_bibtex([article, preprint], SearchConfig.load())
@@ -76,16 +73,14 @@ LIVE_AI = os.environ.get("WEBMINISEARCH_LIVE_AI") == "1"
 @unittest.skipUnless(LIVE_AI, "set WEBMINISEARCH_LIVE_AI=1 to run one billed Gemini search")
 class LiveAiTest(unittest.TestCase):
     def test_google_ai_answers_with_resolved_sources(self) -> None:
-        from webminisearch.ai_client import apply_to_client, prepare_ai_process
+        from webminisearch.ai_client import prepare_ai_process
         from webminisearch.sources.google_ai import REDIRECT_HOST
 
         prepare_ai_process()
-        config = SearchConfig.load()
-        apply_to_client(config)
-        hits, answer = SOURCES["google_ai"].search_with_answer("retrieval augmented generation", 5, config)
-        self.assertTrue(answer.text)
-        self.assertTrue(hits)
-        self.assertTrue(all(REDIRECT_HOST not in h.url for h in hits), [h.url for h in hits])
+        found = SOURCES["google_ai"].run("retrieval augmented generation", 5, SearchConfig.load())
+        self.assertTrue(found.answer.text)
+        self.assertTrue(found.hits)
+        self.assertTrue(all(REDIRECT_HOST not in h.url for h in found.hits), [h.url for h in found.hits])
 
 
 if __name__ == "__main__":

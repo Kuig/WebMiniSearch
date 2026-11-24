@@ -16,4 +16,4 @@ class WiktionarySource(MediaWikiSource):
     default_weight = 0.5
 
     def site(self, config: SearchConfig) -> str:
-        return f"{config.wikipedia_language}.wiktionary.org"
+        return f"{config.wikimedia_language}.wiktionary.org"

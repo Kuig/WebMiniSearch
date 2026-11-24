@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gzip
+import http.client
 import io
 import threading
 import time
@@ -41,10 +42,26 @@ class GetTest(unittest.TestCase):
         self.assertEqual(urlopen.call_args[0][0].full_url, "https://x.org?q=a+b")
         self.assertIn("WebMiniSearch", urlopen.call_args[0][0].get_header("User-agent"))
 
-    def test_retry_after_is_honoured_and_capped(self) -> None:
-        with patch("urllib.request.urlopen", side_effect=[_http_error(429, retry_after="99"), _response(b"x")]):
+    def test_retry_after_is_honoured_up_to_the_cap(self) -> None:
+        with patch("urllib.request.urlopen", side_effect=[_http_error(429, retry_after="4"), _response(b"x")]):
             get("https://x.org")
-        self.sleep.assert_called_once_with(10.0)
+        self.sleep.assert_called_once_with(4.0)
+
+    def test_a_long_retry_after_fails_at_once(self) -> None:
+        with patch("urllib.request.urlopen", side_effect=[_http_error(429, retry_after="120")]) as urlopen:
+            with self.assertRaisesRegex(HttpError, "HTTP 429.*retry after 120 s") as ctx:
+                get("https://x.org", max_retries=3)
+        self.assertEqual((urlopen.call_count, ctx.exception.status), (1, 429))
+        self.sleep.assert_not_called()
+
+    def test_a_read_broken_halfway_is_retried(self) -> None:
+        broken = MagicMock()
+        broken.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"par", 10)
+        with patch("urllib.request.urlopen", side_effect=[broken, _response(b"whole")]):
+            self.assertEqual(get("https://x.org"), b"whole")
+        with patch("urllib.request.urlopen", return_value=broken):
+            with self.assertRaisesRegex(HttpError, "Network error: IncompleteRead"):
+                get("https://x.org", max_retries=1)
 
     def test_client_error_is_not_retried(self) -> None:
         with patch("urllib.request.urlopen", side_effect=[_http_error(404, b"missing")]) as urlopen:
@@ -87,7 +104,7 @@ class ThrottleTest(unittest.TestCase):
         spans: list[tuple[float, float]] = []
 
         def work() -> None:
-            with throttle:
+            with throttle.hold():
                 start = time.monotonic()
                 time.sleep(0.01)
                 spans.append((start, time.monotonic()))
@@ -102,8 +119,27 @@ class ThrottleTest(unittest.TestCase):
             self.assertGreaterEqual(next_start - previous_end, 0.045)
 
     def test_zero_interval_is_a_no_op(self) -> None:
-        with Throttle(0):
-            pass
+        with patch("webminisearch._net.time.sleep") as sleep:
+            with Throttle(0).hold():
+                pass
+        sleep.assert_not_called()
+
+    def test_each_hold_can_name_its_interval(self) -> None:
+        throttle = Throttle(10.0)
+        with patch("webminisearch._net.time.sleep") as sleep:
+            with throttle.hold(0.0):
+                pass
+            with throttle.hold(0.0):
+                pass
+        sleep.assert_not_called()
+
+    def test_defer_delays_the_next_hold_even_without_interval(self) -> None:
+        throttle = Throttle(0)
+        throttle.defer(30)
+        with patch("webminisearch._net.time.sleep") as sleep:
+            with throttle.hold():
+                pass
+        self.assertGreater(sleep.call_args[0][0], 29)
 
 
 class HeadLocationTest(unittest.TestCase):
@@ -136,6 +172,16 @@ class HeadLocationTest(unittest.TestCase):
             with self.assertRaisesRegex(HttpError, "Network error: down"):
                 head_location("https://doi.org/x")
             self.assertEqual(resolve_redirect("https://doi.org/x"), "https://doi.org/x")
+
+    def test_retries_on_server_errors(self) -> None:
+        headers = Message()
+        headers["Location"] = "https://api.crossref.org/x"
+        redirect = urllib.error.HTTPError("https://doi.org/x", 302, "Found", headers, io.BytesIO(b""))
+        opener = MagicMock()
+        opener.open.side_effect = [_http_error(503), redirect]
+        with patch("urllib.request.build_opener", return_value=opener), patch("webminisearch._net.time.sleep"):
+            self.assertEqual(head_location("https://doi.org/x", max_retries=1), "https://api.crossref.org/x")
+        self.assertEqual(opener.open.call_count, 2)
 
 
 if __name__ == "__main__":

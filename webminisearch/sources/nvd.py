@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import re
-import time
 from typing import Any
 
 from webminisearch.config import SearchConfig
 from webminisearch.models import SearchHit
-from webminisearch.sources.base import Source, SourceError, fact_snippet, parse_count, parse_year, plain_text
+from webminisearch.sources.base import Source, SourceError
+from webminisearch.text import fact_snippet, parse_count, parse_year, plain_text
 
 _SEARCH_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
@@ -65,7 +65,7 @@ class NvdSource(Source):
     with no other order: when they exceed one page, a second request fetches
     the newest ones instead, listed newest first. Without a key the API allows
     5 requests in 30 seconds, so requests are 6 seconds apart, the second
-    one included; a key raises the limit to 50.
+    one included; a key raises the limit to 50, one request every 0.6 seconds.
     """
 
     name = "nvd"
@@ -75,26 +75,23 @@ class NvdSource(Source):
     key_field = "nvd_api_key"
     default_weight = 0.75
     min_interval = 6.0
+    keyed_interval = 0.6
 
     def search(self, query: str, max_results: int, config: SearchConfig) -> list[SearchHit]:
         cve_ids = list(dict.fromkeys(m.upper() for m in _CVE_RE.findall(query)))
         if cve_ids:
-            hits: list[SearchHit] = []
-            for index, cve_id in enumerate(cve_ids[:max_results]):
-                if index:
-                    time.sleep(self.min_interval)
-                hits.extend(parse_nvd(self._fetch({"cveId": cve_id}, config)))
-            return hits
+            return [hit for cve_id in cve_ids[:max_results]
+                    for hit in parse_nvd(self._fetch({"cveId": cve_id}, config))]
         if not query.strip():
             raise SourceError("empty query")
         params = {"keywordSearch": query.strip(), "resultsPerPage": max_results}
         data = self._fetch(params, config)
         total = parse_count(data.get("totalResults")) or 0
         if total > max_results:
-            time.sleep(self.min_interval)
             data = self._fetch({**params, "startIndex": total - max_results}, config)
         return list(reversed(parse_nvd(data)))
 
     def _fetch(self, params: dict[str, Any], config: SearchConfig) -> Any:
-        headers = {"apiKey": config.nvd_api_key} if config.nvd_api_key else None
+        key = self.api_key(config)
+        headers = {"apiKey": key} if key else None
         return self._get_json(_SEARCH_URL, params, config, headers=headers)

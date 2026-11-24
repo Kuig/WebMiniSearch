@@ -1,15 +1,13 @@
-"""Process set-up and provider registration for the AI client."""
+"""Process set-up for the AI client, and the Gemini model list."""
 from __future__ import annotations
 
 import logging
 
-from webminisearch.config import SearchConfig
 from webminisearch.logger import log_error, log_info, log_warning
 
 _AI_LOGGER = "unified_ai_client"
 _AI_CONFIG_LOGGER = "unified_ai_client.config"
 _prepared = False
-_applied: tuple | None = None
 
 
 class _LogBridge(logging.Handler):
@@ -28,8 +26,22 @@ class _LogBridge(logging.Handler):
             self.handleError(record)
 
 
+def quiet_client_config() -> None:
+    """Keep only the errors of the AI client's configuration logger.
+
+    ``secrets.json`` also holds the Semantic Scholar and OpenAlex keys, which
+    the client reports as unread on every call. Only that logger's level is
+    changed, so a library caller's own logging set-up is left alone.
+    """
+    logging.getLogger(_AI_CONFIG_LOGGER).setLevel(logging.ERROR)
+
+
 def prepare_ai_process() -> None:
-    """Silence the provider SDKs and show the AI client's warnings, once per process."""
+    """Silence the provider SDKs and show the AI client's warnings, once per process.
+
+    Called by the CLI and the GUI, which own their process; a library caller
+    gets only :func:`quiet_client_config`, applied by the AI source itself.
+    """
     global _prepared
     if _prepared:
         return
@@ -40,9 +52,7 @@ def prepare_ai_process() -> None:
     client_logger.addHandler(_LogBridge())
     client_logger.setLevel(logging.WARNING)
     client_logger.propagate = False
-    # secrets.json also holds the Semantic Scholar and OpenAlex keys, which the
-    # client reports as unread on every call; only its errors matter here.
-    logging.getLogger(_AI_CONFIG_LOGGER).setLevel(logging.ERROR)
+    quiet_client_config()
     _prepared = True
 
 
@@ -67,19 +77,3 @@ def list_google_models() -> list[str]:
         model.id for model in list_models("google")
         if model.file_types is not None or model.embeddings is None
     })
-
-
-def apply_to_client(config: SearchConfig) -> None:
-    """Register the Google provider settings with the AI client, at most once per distinct value.
-
-    Args:
-        config: Settings holding the Google AI timeout.
-    """
-    global _applied
-    settings = (config.google_ai_timeout,)
-    if settings == _applied:
-        return
-    from unified_ai_client import configure_provider
-
-    configure_provider("google", timeout=config.google_ai_timeout)
-    _applied = settings
