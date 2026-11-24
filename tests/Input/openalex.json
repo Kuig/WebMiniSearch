@@ -146,7 +146,28 @@
      39
     ]
    },
-   "cited_by_count": 42
+   "cited_by_count": 42,
+   "type": "conference-paper",
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "2991",
+    "last_page": "3003"
+   },
+   "open_access": {
+    "is_oa": true,
+    "oa_status": "gold",
+    "oa_url": "https://aclanthology.org/2026.findings-aacl.151.pdf",
+    "any_repository_has_fulltext": true
+   },
+   "best_oa_location": {
+    "id": "doi:10.18653/2026.findings-aacl.151",
+    "is_oa": true,
+    "landing_page_url": "https://doi.org/10.18653/2026.findings-aacl.151",
+    "pdf_url": "https://aclanthology.org/2026.findings-aacl.151.pdf",
+    "license": "cc-by",
+    "version": "publishedVersion"
+   }
   },
   {
    "id": "https://openalex.org/W4416379250",
@@ -157,7 +178,8 @@
     "landing_page_url": "https://doi.org/10.1145/3777378",
     "raw_source_name": "ACM Transactions on Information Systems",
     "source": {
-     "display_name": "ACM Transactions on Information Systems"
+     "display_name": "ACM Transactions on Information Systems",
+     "host_organization_name": "Association for Computing Machinery"
     }
    },
    "authorships": [
@@ -297,7 +319,28 @@
      39
     ]
    },
-   "cited_by_count": 7
+   "cited_by_count": 7,
+   "type": "article",
+   "biblio": {
+    "volume": "44",
+    "issue": "2",
+    "first_page": "1",
+    "last_page": "52"
+   },
+   "open_access": {
+    "is_oa": true,
+    "oa_status": "green",
+    "oa_url": "https://arxiv.org/pdf/2408.08921",
+    "any_repository_has_fulltext": true
+   },
+   "best_oa_location": {
+    "id": "pmh:oai:arXiv.org:2408.08921",
+    "is_oa": true,
+    "landing_page_url": "http://arxiv.org/abs/2408.08921",
+    "pdf_url": "https://arxiv.org/pdf/2408.08921",
+    "license": null,
+    "version": "submittedVersion"
+   }
   },
   {
    "id": "https://openalex.org/W4406771321",
@@ -308,7 +351,8 @@
     "landing_page_url": "https://doi.org/10.1007/978-981-96-1024-2_8",
     "raw_source_name": "Communications in Computer and Information Science",
     "source": {
-     "display_name": "Communications in computer and information science"
+     "display_name": "Communications in computer and information science",
+     "host_organization_name": "Springer Science+Business Media"
     }
    },
    "authorships": [
@@ -329,7 +373,28 @@
     }
    ],
    "abstract_inverted_index": null,
-   "cited_by_count": 0
+   "cited_by_count": 0,
+   "type": "conference-paper",
+   "biblio": {
+    "volume": null,
+    "issue": null,
+    "first_page": "102",
+    "last_page": "120"
+   },
+   "open_access": {
+    "is_oa": true,
+    "oa_status": "green",
+    "oa_url": "https://arxiv.org/pdf/2405.07437",
+    "any_repository_has_fulltext": true
+   },
+   "best_oa_location": {
+    "id": "pmh:oai:arXiv.org:2405.07437",
+    "is_oa": true,
+    "landing_page_url": "http://arxiv.org/abs/2405.07437",
+    "pdf_url": "https://arxiv.org/pdf/2405.07437",
+    "license": "cc-by-nc-nd",
+    "version": "submittedVersion"
+   }
   }
  ]
 }

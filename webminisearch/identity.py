@@ -142,6 +142,19 @@ def arxiv_doi(arxiv_id: str | None) -> str | None:
     return f"10.48550/arxiv.{normalized}" if normalized else None
 
 
+def arxiv_pdf_url(arxiv_id: str | None) -> str | None:
+    """Return the URL of an arXiv paper's latest PDF; every arXiv paper is free to read.
+
+    Args:
+        arxiv_id: An arXiv identifier, with or without version.
+
+    Returns:
+        A URL such as ``https://arxiv.org/pdf/2005.11401``, or ``None``.
+    """
+    normalized = normalize_arxiv_id(arxiv_id)
+    return f"https://arxiv.org/pdf/{normalized}" if normalized else None
+
+
 def arxiv_id_from_doi(doi: str | None) -> str | None:
     """Return the arXiv identifier of an arXiv DataCite DOI.
 

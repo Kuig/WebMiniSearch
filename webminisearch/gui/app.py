@@ -103,6 +103,7 @@ def _global_table(report: SearchReport) -> list[dict]:
             "rank": r.global_rank,
             "title": r.title,
             "url": r.url,
+            "pdf": r.pdf_url,
             "score": r.score,
             "lists": f"{r.appearances}/{report.lists_ok}",
             "citations": r.citation_count,
@@ -119,7 +120,7 @@ def _query_table(report: SearchReport, query: str) -> list[dict]:
         ranking = r.ranking_for(query)
         if ranking is None:
             continue
-        row = {"rank": ranking.fused_rank, "title": r.title, "url": r.url, "score": ranking.score}
+        row = {"rank": ranking.fused_rank, "title": r.title, "url": r.url, "pdf": r.pdf_url, "score": ranking.score}
         row.update({source: ranking.source_ranks.get(source) for source in report.sources})
         rows.append(row)
     return sorted(rows, key=lambda row: row["rank"])
@@ -129,6 +130,7 @@ _COLUMNS = {
     "rank": st.column_config.NumberColumn("Rank", width="small"),
     "title": st.column_config.TextColumn("Title", width="large"),
     "url": st.column_config.LinkColumn("Link", width="medium"),
+    "pdf": st.column_config.LinkColumn("PDF", display_text="PDF", width="small"),
     "score": st.column_config.NumberColumn("Score", format="%.4f", width="small"),
     "lists": st.column_config.TextColumn("Lists", width="small"),
     "citations": st.column_config.NumberColumn("Citations", width="small"),
@@ -279,6 +281,8 @@ if report is not None:
             for r in report.results:
                 with st.expander(f"{r.global_rank}. {escape_markdown(r.title)}"):
                     st.markdown(f"[{escape_markdown(r.url)}]({r.url})")
+                    if r.pdf_url:
+                        st.markdown(f"[PDF]({r.pdf_url})")
                     meta = metadata_parts(r, max_authors=5)
                     if meta:
                         st.caption(escape_markdown(" · ".join(meta)))

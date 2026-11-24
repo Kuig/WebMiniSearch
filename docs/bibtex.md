@@ -17,7 +17,7 @@ Each result goes down this chain and stops at the first step that works. The ent
 | Origin | Used when | Fields |
 |---|---|---|
 | `doi` | A DOI is known and its registration agency answers with metadata | Everything the agency has registered: type, authors and editors, title, journal or book, volume, number, pages, publisher, year, month, ISBN/ISSN, DOI |
-| `metadata` | The DOI step failed or there was no DOI, and the result comes from an academic source or has an arXiv id | Authors, title, venue as journal, year, DOI, arXiv eprint, URL |
+| `metadata` | The DOI step failed or there was no DOI, and the result comes from an academic source or has an arXiv id | Type from the sources' publication type, authors, title, venue and publisher, volume, number, pages, year, DOI, arXiv eprint, URL |
 | `web` | Every other result | Title, the site as `howpublished`, author and year when the source reports them (GitHub owner and creation year, for example), URL, `note = {Accessed: YYYY-MM-DD}` |
 
 The DOI step tries these DOIs, in order:
@@ -54,6 +54,8 @@ Abstracts cost no extra request: the DOI record is the one the entry is built fr
 | `thesis`, `dissertation` | `phdthesis` (`school`) |
 | anything else, and every arXiv preprint | `misc` (`howpublished`) |
 
+At the `metadata` step the sources' publication type maps the same way: `article`, `conference-paper` (`inproceedings`), `chapter` (`incollection`), `book`, `report` (`techreport`), `thesis` (`phdthesis`). An article, paper or chapter needs a venue other than arXiv; without one it falls back as below. A result without a type becomes an `article` when it has a venue, except a preprint outside arXiv (a preprint server named as venue), which stays a `misc` with the venue as `howpublished`.
+
 An arXiv preprint gets `howpublished = {arXiv preprint arXiv:<id>}`, plus `eprint` and `archivePrefix` for biblatex. When there are no authors, the editors take their place, except in edited volumes: an RFC's editor, for example, becomes its author.
 
 ## Keys and formatting
@@ -68,7 +70,7 @@ An arXiv preprint gets `howpublished = {arXiv preprint arXiv:<id>}`, plus `eprin
 
 ## Limits
 
-- At the `metadata` step, a conference cannot be told from a journal: every venue becomes `journal` in an `@article`. arXiv's `journal_ref` is a free-text reference, and it ends up there as it is.
+- At the `metadata` step, a conference is told from a journal only when a source reports the type (Semantic Scholar, OpenAlex, Crossref); otherwise the venue becomes `journal` in an `@article`. arXiv's `journal_ref` is a free-text reference, and it ends up there as it is. Volume, number and pages may come from different sources, each the first in rank order that reported it.
 - No title search on Crossref is attempted when the DOI is missing, because it could match a different paper.
 - DOI lookups run one at a time, because Crossref's public pool allows one concurrent request and five a second. A lookup takes about one to four seconds, so ten scholarly results take some tens of seconds. Successful records are cached while the process runs, so a second GUI search does not repeat them. Web results need no request.
 - Web entries carry no author or date unless the source reports them. Reading them from the page itself would mean downloading it, which this tool never does.

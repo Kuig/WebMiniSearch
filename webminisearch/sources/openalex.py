@@ -7,12 +7,21 @@ from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_doi
 from webminisearch.models import SearchHit
 from webminisearch.sources.base import Source
-from webminisearch.text import abstract_fields, clean_text, parse_count, parse_year
+from webminisearch.text import (
+    abstract_fields, clean_text, normalize_license, page_range, parse_count, parse_flag, parse_year, scalar_text,
+)
 
 _SELECT = (
     "id,doi,display_name,publication_year,primary_location,authorships,"
-    "abstract_inverted_index,cited_by_count"
+    "abstract_inverted_index,cited_by_count,type,biblio,open_access,best_oa_location"
 )
+
+_TYPES = {
+    "article": "article", "review": "article", "letter": "article", "editorial": "article",
+    "conference-paper": "conference-paper", "book-chapter": "chapter", "book": "book",
+    "dissertation": "thesis", "preprint": "preprint", "report": "report", "standard": "standard", "dataset": "dataset",
+}
+"""OpenAlex work types and ours; older records type conference papers ``article``."""
 
 
 def abstract_from_inverted_index(index: dict[str, list[int]] | None) -> str:
@@ -44,7 +53,12 @@ def parse_openalex(data: Any) -> list[SearchHit]:
     hits: list[SearchHit] = []
     for work in data.get("results") or []:
         location = work.get("primary_location") or {}
-        venue = (location.get("source") or {}).get("display_name") or location.get("raw_source_name")
+        source = location.get("source") or {}
+        venue = source.get("display_name") or location.get("raw_source_name")
+        best_oa = work.get("best_oa_location") or {}
+        biblio = work.get("biblio") or {}
+        free = best_oa.get("is_oa") is not False
+        pdf_url = ((best_oa.get("pdf_url") or "").strip() or None) if free else None
         hits.append(SearchHit(
             title=clean_text(work.get("display_name")),
             url=location.get("landing_page_url") or work.get("doi") or work.get("id", ""),
@@ -58,6 +72,14 @@ def parse_openalex(data: Any) -> list[SearchHit]:
             year=parse_year(work.get("publication_year")),
             venue=venue or None,
             citation_count=parse_count(work.get("cited_by_count")),
+            pdf_url=pdf_url,
+            open_access=bool(pdf_url) or parse_flag((work.get("open_access") or {}).get("is_oa")),
+            license=normalize_license(best_oa.get("license")),
+            publication_type=_TYPES.get(str(work.get("type") or "")),
+            volume=scalar_text(biblio.get("volume")),
+            issue=scalar_text(biblio.get("issue")),
+            pages=page_range(biblio.get("first_page"), biblio.get("last_page")),
+            publisher=scalar_text(source.get("host_organization_name")),
         ))
     return hits
 

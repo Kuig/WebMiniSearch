@@ -7,9 +7,25 @@ from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_doi
 from webminisearch.models import SearchHit
 from webminisearch.sources.base import Source, SourceError, collect_unique
-from webminisearch.text import abstract_fields, clean_text, parse_count, parse_year, query_terms, query_words
+from webminisearch.text import (
+    abstract_fields, clean_text, normalize_license, parse_count, parse_flag, parse_year, query_terms, query_words,
+    scalar_text,
+)
 
 _SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+_FREE_CODES = frozenset({"OA", "F"})
+"""``fullTextUrl`` availability codes of a copy anyone can read: open access, free."""
+_PREFERRED_SITE = "Europe_PMC"
+
+_TYPES = (
+    ("preprint", "preprint"), ("book chapter", "chapter"), ("chapter", "chapter"), ("book", "book"),
+    ("dissertation", "thesis"), ("thesis", "thesis"), ("technical report", "report"), ("report", "report"),
+    ("dataset", "dataset"),
+    ("journal article", "article"), ("research-article", "article"), ("review-article", "article"),
+    ("review", "article"), ("systematic review", "article"), ("meta-analysis", "article"),
+    ("case reports", "article"), ("letter", "article"), ("editorial", "article"), ("comment", "article"),
+)
+"""Europe PMC publication types, lowercase, and ours; the first one an article lists wins."""
 
 
 def build_europe_pmc_query(query: str) -> str:
@@ -63,6 +79,25 @@ def _venue(item: dict) -> str | None:
     return journal or item.get("journalTitle") or (item.get("bookOrReportDetails") or {}).get("publisher")
 
 
+def _publication_type(item: dict) -> str | None:
+    if item.get("source") == "PPR":
+        return "preprint"
+    listed = (item.get("pubTypeList") or {}).get("pubType") or []
+    names = {t.strip().lower() for t in listed if isinstance(t, str)}
+    return next((ours for theirs, ours in _TYPES if theirs in names), None)
+
+
+def _free_pdf(item: dict) -> str | None:
+    """Return a PDF anyone can read, Europe PMC's own copy first."""
+    links = [
+        link for link in (item.get("fullTextUrlList") or {}).get("fullTextUrl") or []
+        if isinstance(link, dict) and link.get("documentStyle") == "pdf"
+        and link.get("availabilityCode") in _FREE_CODES and link.get("url")
+    ]
+    links.sort(key=lambda link: link.get("site") != _PREFERRED_SITE)
+    return links[0]["url"] if links else None
+
+
 def _author(author: dict) -> str:
     """Return ``Given Family``; Europe PMC's ``fullName`` (``Dil C``) only when the parts are missing."""
     first, last = (author.get("firstName") or "").strip(), (author.get("lastName") or "").strip()
@@ -84,6 +119,8 @@ def parse_europe_pmc(data: Any) -> list[SearchHit]:
     for item in (data.get("resultList") or {}).get("result") or []:
         doi = normalize_doi(item.get("doi"))
         authors = ((item.get("authorList") or {}).get("author")) or []
+        journal = item.get("journalInfo") or {}
+        pdf_url = _free_pdf(item)
         hits.append(SearchHit(
             title=clean_text(item.get("title")),
             url=_url(item, doi),
@@ -93,6 +130,14 @@ def parse_europe_pmc(data: Any) -> list[SearchHit]:
             year=parse_year(item.get("pubYear") or item.get("firstPublicationDate")),
             venue=_venue(item),
             citation_count=parse_count(item.get("citedByCount")),
+            pdf_url=pdf_url,
+            open_access=bool(pdf_url) or parse_flag(item.get("isOpenAccess")),
+            license=normalize_license(item.get("license")),
+            publication_type=_publication_type(item),
+            volume=scalar_text(journal.get("volume")),
+            issue=scalar_text(journal.get("issue")),
+            pages=scalar_text(item.get("pageInfo")),
+            publisher=scalar_text((item.get("bookOrReportDetails") or {}).get("publisher")),
         ))
     return hits
 

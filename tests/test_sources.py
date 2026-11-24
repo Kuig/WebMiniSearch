@@ -23,9 +23,13 @@ from webminisearch.text import (
     clean_text,
     csl_year_month,
     fact_snippet,
+    normalize_license,
+    page_range,
     parse_count,
+    parse_flag,
     parse_year,
     plain_text,
+    scalar_text,
 )
 from webminisearch.sources.crossref import parse_crossref
 from webminisearch.sources.duckduckgo import parse_duckduckgo, resolve_result_url
@@ -115,6 +119,31 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(parse_count("7"), 7)
         for value in (None, -1, "n/a", True):
             self.assertIsNone(parse_count(value))
+
+    def test_normalize_license(self) -> None:
+        for raw in ("CCBY", "cc by", "cc-by", "https://creativecommons.org/licenses/by/4.0/legalcode"):
+            self.assertEqual(normalize_license(raw), "cc-by", raw)
+        self.assertEqual(normalize_license("CCBYNCND"), "cc-by-nc-nd")
+        self.assertEqual(normalize_license("http://creativecommons.org/licenses/by-nc-sa/3.0/"), "cc-by-nc-sa")
+        self.assertEqual(normalize_license("https://creativecommons.org/publicdomain/zero/1.0/"), "cc0")
+        self.assertEqual(normalize_license("CC0"), "cc0")
+        self.assertEqual(normalize_license("publisher-specific-oa"), "publisher-specific-oa")
+        self.assertEqual(normalize_license("Other OA"), "other-oa")
+        self.assertIsNone(normalize_license("http://doi.wiley.com/10.1002/tdm_license_1.1"))
+        self.assertIsNone(normalize_license(""))
+        self.assertIsNone(normalize_license(None))
+
+    def test_page_range_scalar_text_and_flags(self) -> None:
+        self.assertEqual(page_range("45", "67"), "45-67")
+        self.assertEqual(page_range(12, 12), "12")
+        self.assertEqual(page_range("e101", None), "e101")
+        self.assertIsNone(page_range(None, "9"))
+        self.assertEqual(scalar_text(44), "44")
+        self.assertEqual(scalar_text(" 1-21\n"), "1-21")
+        self.assertIsNone(scalar_text(""))
+        self.assertIsNone(scalar_text(True))
+        self.assertEqual([parse_flag(v) for v in (True, "Y", "n", "false", "maybe", None)],
+                         [True, True, False, False, None, None])
 
     def test_plain_text_keeps_angle_brackets(self) -> None:
         self.assertEqual(plain_text("<use>  &amp;\n more"), "<use> & more")
@@ -231,6 +260,8 @@ class ParserTest(unittest.TestCase):
         self.assertTrue(first.title.startswith("AR-RAG"))
         self.assertTrue(first.authors)
         self.assertEqual(first.year, 2025)
+        self.assertEqual(first.pdf_url, "https://arxiv.org/pdf/2506.06962")
+        self.assertEqual((first.open_access, first.publication_type), (True, "preprint"))
 
     def test_arxiv_abstracts_are_plain_text(self) -> None:
         feed = ('<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2401.00001v1</id>'
@@ -262,6 +293,19 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(hits[1].snippet, "")
         self.assertEqual([h.citation_count for h in hits], [9876, None])
 
+    def test_semantic_scholar_pdf_and_bibliography(self) -> None:
+        closed, free = parse_semantic_scholar(load_json("semantic_scholar.json"))
+        self.assertEqual((closed.pdf_url, closed.open_access, closed.license), (None, False, None))
+        self.assertEqual(closed.publication_type, "conference-paper")  # Conference beats JournalArticle
+        self.assertIsNone(closed.volume)  # the "ArXiv" journal's volume is the arXiv id
+        self.assertEqual((free.pdf_url, free.open_access, free.license),
+                         ("https://arxiv.org/pdf/2312.10997", True, "cc-by-nc"))
+        self.assertEqual((free.publication_type, free.pages), ("article", None))
+        journal = {"data": [{"title": "T", "journal": {"name": "Nature", "volume": "596", "pages": " 583-589"},
+                             "openAccessPdf": {"url": "https://x.org/p.pdf", "status": "CLOSED"}}]}
+        paper = parse_semantic_scholar(journal)[0]
+        self.assertEqual((paper.volume, paper.pages, paper.pdf_url), ("596", "583-589", None))
+
     def test_openalex(self) -> None:
         hits = parse_openalex(load_json("openalex.json"))
         self.assertEqual(len(hits), 3)
@@ -270,6 +314,21 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(abstract_from_inverted_index({"b": [1], "a": [0, 2]}), "a b a")
         self.assertEqual([h.citation_count for h in hits], [42, 7, 0])
 
+    def test_openalex_pdf_and_bibliography(self) -> None:
+        paper, journal, chapter = parse_openalex(load_json("openalex.json"))
+        self.assertEqual((paper.pdf_url, paper.open_access, paper.license),
+                         ("https://aclanthology.org/2026.findings-aacl.151.pdf", True, "cc-by"))
+        self.assertEqual((paper.publication_type, paper.pages, paper.publisher),
+                         ("conference-paper", "2991-3003", None))
+        self.assertEqual((journal.volume, journal.issue, journal.pages), ("44", "2", "1-52"))
+        self.assertEqual((journal.publisher, journal.publication_type),
+                         ("Association for Computing Machinery", "article"))
+        self.assertEqual(journal.pdf_url, "https://arxiv.org/pdf/2408.08921")  # the best open copy
+        self.assertEqual(chapter.license, "cc-by-nc-nd")
+        closed = {"results": [{"display_name": "T", "open_access": {"is_oa": False},
+                               "best_oa_location": {"is_oa": False, "pdf_url": "https://x.org/p.pdf"}}]}
+        self.assertEqual((parse_openalex(closed)[0].pdf_url, parse_openalex(closed)[0].open_access), (None, False))
+
     def test_crossref(self) -> None:
         hits = parse_crossref(load_json("crossref.json"))
         self.assertEqual(hits[0].doi, "10.5040/9781350865778")
@@ -277,12 +336,31 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(hits[0].year, 2024)
         self.assertEqual(hits[0].citation_count, 1)
 
+    def test_crossref_bibliography_without_pdfs(self) -> None:
+        book, chapter, preprint = parse_crossref(load_json("crossref.json"))
+        self.assertEqual([h.pdf_url for h in (book, chapter, preprint)], [None, None, None])  # text-mining links
+        self.assertEqual([h.open_access for h in (book, chapter, preprint)], [None, None, None])
+        self.assertEqual((book.publisher, book.publication_type), ("Packt", None))  # Crossref type "other"
+        self.assertEqual((chapter.pages, chapter.license), ("123-156", None))  # a tdm licence names none
+        self.assertEqual((preprint.publication_type, preprint.license), ("preprint", "cc-by"))
+
     def test_europe_pmc(self) -> None:
         hits = parse_europe_pmc(load_json("europe_pmc.json"))
         self.assertEqual(hits[0].url, "https://europepmc.org/article/PMC/PMC13657966")
         self.assertEqual(hits[0].authors[:3], ["Jannat", "Charlie Dil", "Tom Arodz"])
         self.assertEqual(hits[0].year, 2026)
         self.assertEqual(hits[0].citation_count, 0)
+
+    def test_europe_pmc_free_pdfs_only(self) -> None:
+        free, subscription, preprint = parse_europe_pmc(load_json("europe_pmc.json"))
+        self.assertEqual(free.pdf_url, "https://europepmc.org/articles/PMC13657966?pdf=render")
+        self.assertEqual((free.open_access, free.license, free.volume), (True, "cc-by", "11"))
+        self.assertEqual(free.publication_type, "article")
+        self.assertEqual((subscription.pdf_url, subscription.open_access, subscription.pages), (None, False, "1919972"))
+        self.assertEqual((preprint.publication_type, preprint.publisher), ("preprint", "Preprints.org"))
+        paid = {"resultList": {"result": [{"title": "T", "fullTextUrlList": {"fullTextUrl": [
+            {"availabilityCode": "S", "documentStyle": "pdf", "url": "https://x.org/p.pdf"}]}}]}}
+        self.assertIsNone(parse_europe_pmc(paid)[0].pdf_url)
 
     def test_europe_pmc_queries(self) -> None:
         self.assertEqual(

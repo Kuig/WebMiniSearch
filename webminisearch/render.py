@@ -71,8 +71,26 @@ def format_ranks(result: RankedResult, report: SearchReport) -> str:
     return " · ".join(parts)
 
 
+def _volume_issue(result: RankedResult) -> str:
+    """Return ``vol. 12(3)``, ``vol. 12``, ``no. 3`` or ``""``."""
+    if result.volume:
+        return f"vol. {result.volume}" + (f"({result.issue})" if result.issue else "")
+    return f"no. {result.issue}" if result.issue else ""
+
+
+def _pages(pages: str | None) -> str:
+    """Return ``pp. 45-67`` for a range, ``p. 1919972`` for one page or an article number."""
+    if not pages:
+        return ""
+    return f"pp. {pages}" if "-" in pages else f"p. {pages}"
+
+
 def metadata_parts(result: RankedResult, max_authors: int = 3) -> list[str]:
-    """List a result's authors, venue, year, citations and DOI, for one line of details.
+    """List a result's bibliographic details, for one line of details.
+
+    The parts are the authors, venue, volume and issue, pages, publisher
+    (unless it repeats the venue), year, citations, open access with its
+    licence, and DOI.
 
     Args:
         result: A fused result.
@@ -82,9 +100,15 @@ def metadata_parts(result: RankedResult, max_authors: int = 3) -> list[str]:
         The non-empty parts, as plain text.
     """
     authors = ", ".join(result.authors[:max_authors]) + (" et al." if len(result.authors) > max_authors else "")
-    parts = [p for p in (authors, result.venue, str(result.year) if result.year else "") if p]
+    publisher = result.publisher if (result.publisher or "").casefold() != (result.venue or "").casefold() else ""
+    parts = [p for p in (
+        authors, result.venue, _volume_issue(result), _pages(result.pages),
+        publisher, str(result.year) if result.year else "",
+    ) if p]
     if result.citation_count is not None:
         parts.append(f"{result.citation_count} citation{'' if result.citation_count == 1 else 's'}")
+    if result.open_access:
+        parts.append(f"open access ({result.license})" if result.license else "open access")
     if result.doi:
         parts.append(f"DOI {result.doi}")
     return parts
@@ -131,6 +155,8 @@ def _answer_lines(answer: AiAnswer, label: str) -> list[str]:
 
 def _detail_lines(result: RankedResult) -> list[str]:
     lines = [f"### {result.global_rank}. {escape_markdown(result.title)}", "", f"<{result.url}>  "]
+    if result.pdf_url:
+        lines.append(f"PDF: <{result.pdf_url}>  ")
     meta = metadata_parts(result)
     if meta:
         lines.append(escape_markdown(" · ".join(meta)) + "  ")

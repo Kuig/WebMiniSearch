@@ -30,6 +30,7 @@ from webminisearch.render import (
     escape_markdown,
     format_ranks,
     listed_groups,
+    metadata_parts,
     render_bibtex,
     render_markdown,
     render_report,
@@ -73,6 +74,24 @@ class RenderTest(unittest.TestCase):
         self.assertIn("A, B, C et al. · Venue · 2024 · 321 citations · DOI 10.1/x", text)
         self.assertIn("- `gamma` for `q one`: `HTTP 429: rate limited`", text)
         self.assertNotIn("—", text)
+        self.assertNotIn("PDF:", text)
+
+    def test_markdown_shows_the_pdf_and_bibliographic_details(self) -> None:
+        report = sample_report()
+        result = report.results[0]
+        result.pdf_url, result.open_access, result.license = "https://x.org/p.pdf", True, "cc-by"
+        result.volume, result.issue, result.pages, result.publisher = "44", "2", "1-52", "ACM"
+        text = render_markdown(report)
+        self.assertIn("<https://x.org>  \nPDF: <https://x.org/p.pdf>  \n", text)
+        self.assertIn("Venue · vol. 44(2) · pp. 1-52 · ACM · 2024 · 321 citations · open access (cc-by) "
+                      "· DOI 10.1/x", text)
+
+    def test_metadata_parts_skip_a_publisher_that_repeats_the_venue(self) -> None:
+        result = sample_report().results[0]
+        result.authors, result.venue, result.publisher = [], "Preprints.org", "preprints.org"
+        result.issue, result.pages, result.open_access = "3", "1919972", False
+        self.assertEqual(metadata_parts(result)[:3], ["Preprints.org", "no. 3", "p. 1919972"])
+        self.assertNotIn("open access", " ".join(metadata_parts(result)))
 
     def test_markdown_shows_titles_snippets_and_errors_as_written(self) -> None:
         report = sample_report()
@@ -342,8 +361,20 @@ class GuiTest(_OfflineConfig):
         self.assertFalse(at.code)
         self.assertNotIn("Download BibTeX", [b.label for b in at.get("download_button")])
         self.assertEqual(len(at.dataframe[0].value), 1)
+        self.assertIn("pdf", at.dataframe[0].value.columns)
         self.assertIn("`HTTP 429: rate limited`", at.warning[0].value)
         self.assertEqual(at.metric[0].value, "1")
+
+    def test_details_link_the_pdf(self) -> None:
+        report = sample_report()
+        report.results[0].pdf_url = "https://x.org/p.pdf"
+        with patch("webminisearch.engine.search", return_value=report):
+            at = self._app().run()
+            at.text_area(key="queries").set_value("q")
+            at.button(key="search").click().run()
+        self.assertFalse(at.exception)
+        self.assertIn("[PDF](https://x.org/p.pdf)", [m.value for m in at.markdown])
+        self.assertEqual(at.dataframe[0].value["pdf"][0], "https://x.org/p.pdf")
 
     def test_bibtex_control_shows_entries(self) -> None:
         with patch("webminisearch.engine.search", return_value=bib_report()) as fake:

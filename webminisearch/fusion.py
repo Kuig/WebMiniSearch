@@ -9,7 +9,7 @@ top positions more weight.
 """
 from __future__ import annotations
 
-from webminisearch.identity import arxiv_id_from_doi, hit_identifiers, host
+from webminisearch.identity import arxiv_id_from_doi, arxiv_pdf_url, hit_identifiers, host
 from webminisearch.models import QueryRanking, RankedResult, ResultList, SearchHit
 
 _KEY_PRIORITY = ("doi:", "arxiv:", "url:")
@@ -108,6 +108,20 @@ def _preferred_doi(hits: list[SearchHit]) -> str | None:
     return next((d for d in dois if arxiv_id_from_doi(d) is None), dois[0] if dois else None)
 
 
+def _preferred_type(hits: list[SearchHit]) -> str | None:
+    """Return the first publication type in rank order, a published one before ``preprint``."""
+    types = [h.publication_type for h in hits if h.publication_type]
+    return next((t for t in types if t != "preprint"), types[0] if types else None)
+
+
+def _open_access(hits: list[SearchHit], pdf_url: str | None) -> bool | None:
+    """Free to read when any source says so or a free PDF is known; closed only when every report says so."""
+    reports = {h.open_access for h in hits if h.open_access is not None}
+    if pdf_url or True in reports:
+        return True
+    return False if reports else None
+
+
 def _merge(
     key: str,
     occurrences: list[tuple[int, SearchHit]],
@@ -122,6 +136,8 @@ def _merge(
     kind_of = {lists[index].source: lists[index].kind for index, _ in occurrences}
     sources = [s for s in source_order if s in kind_of]
     citations = [h.citation_count for h in hits if h.citation_count is not None]
+    arxiv_id = _first([h.arxiv_id for h in hits]) or _first([arxiv_id_from_doi(h.doi) for h in hits])
+    pdf_url = _first([h.pdf_url for h in hits]) or arxiv_pdf_url(arxiv_id)
     return RankedResult(
         key=key,
         global_rank=0,
@@ -135,11 +151,19 @@ def _merge(
         kinds=list(dict.fromkeys(kind_of[s] for s in sources if kind_of[s])),
         urls=list(dict.fromkeys(h.url for h in hits if h.url)),
         doi=_preferred_doi(hits),
-        arxiv_id=_first([h.arxiv_id for h in hits]) or _first([arxiv_id_from_doi(h.doi) for h in hits]),
+        arxiv_id=arxiv_id,
         authors=_first([h.authors for h in hits]) or [],
         year=_first([h.year for h in hits]),
         venue=_first([h.venue for h in hits]),
         citation_count=max(citations) if citations else None,
+        pdf_url=pdf_url,
+        open_access=_open_access(hits, pdf_url),
+        license=_first([h.license for h in hits]),
+        publication_type=_preferred_type(hits),
+        volume=_first([h.volume for h in hits]),
+        issue=_first([h.issue for h in hits]),
+        pages=_first([h.pages for h in hits]),
+        publisher=_first([h.publisher for h in hits]),
         abstract=max((h.abstract for h in hits), key=len, default=""),
     )
 

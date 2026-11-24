@@ -4,7 +4,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 from webminisearch.config import SearchConfig
-from webminisearch.identity import arxiv_id_from_url, normalize_doi
+from webminisearch.identity import arxiv_id_from_url, arxiv_pdf_url, normalize_doi
 from webminisearch.models import SearchHit
 from webminisearch.sources.base import Source, SourceError
 from webminisearch.text import abstract_fields, parse_year, plain_text, query_terms
@@ -71,6 +71,10 @@ def parse_arxiv(body: bytes) -> list[SearchHit]:
             authors=[_text(a, "atom:name") for a in entry.findall("atom:author", _NS)],
             year=parse_year(_text(entry, "atom:published")),
             venue=_text(entry, "arxiv:journal_ref") or "arXiv",
+            # The feed links a versioned PDF; the versionless one follows the abstract URL.
+            pdf_url=arxiv_pdf_url(arxiv_id),
+            open_access=True,
+            publication_type="preprint",
         ))
     return hits
 

@@ -25,7 +25,22 @@
      "name": "Ethan Perez"
     }
    ],
-   "citationCount": 9876
+   "citationCount": 9876,
+   "isOpenAccess": false,
+   "openAccessPdf": {
+    "url": "",
+    "status": "CLOSED",
+    "license": null,
+    "disclaimer": "Notice: Paper or abstract available at https://arxiv.org/abs/2005.11401."
+   },
+   "publicationTypes": [
+    "JournalArticle",
+    "Conference"
+   ],
+   "journal": {
+    "name": "ArXiv",
+    "volume": "abs/2005.11401"
+   }
   },
   {
    "paperId": "46f9f7b8f88f72e12cbdb21e3311f995eb6e65c5",
@@ -44,7 +59,22 @@
      "name": "Yunfan Gao"
     }
    ],
-   "citationCount": null
+   "citationCount": null,
+   "isOpenAccess": true,
+   "openAccessPdf": {
+    "url": "https://arxiv.org/pdf/2312.10997",
+    "status": "GREEN",
+    "license": "CCBYNC"
+   },
+   "publicationTypes": [
+    "JournalArticle",
+    "Review"
+   ],
+   "journal": {
+    "name": "ArXiv",
+    "volume": "abs/2312.10997",
+    "pages": " 1-21"
+   }
   }
  ]
 }

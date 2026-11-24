@@ -4,6 +4,11 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 
+PUBLICATION_TYPES = (
+    "article", "conference-paper", "book", "chapter", "report", "thesis", "preprint", "dataset", "standard",
+)
+"""The publication types a hit can carry; each source maps its own vocabulary onto these."""
+
 
 @dataclass
 class SearchHit:
@@ -20,6 +25,16 @@ class SearchHit:
         year: Publication year, for scholarly sources.
         venue: Journal, conference or archive name.
         citation_count: Citations as counted by the source, when it reports them.
+        pdf_url: A PDF the source reports as free to read; paywalled links are left out.
+        open_access: Whether the source reports the work as free to read; ``None`` when it does not say.
+        license: The licence, normalised by :func:`webminisearch.text.normalize_license`
+            (``cc-by``, ``cc-by-nc-nd``, ``publisher-specific-oa``).
+        publication_type: One of :data:`PUBLICATION_TYPES`, or ``None`` when the
+            source's type has no match there.
+        volume: Journal or series volume.
+        issue: Journal issue.
+        pages: Page range such as ``45-67``, or an article number.
+        publisher: Publisher name.
         source: Name of the source that returned the hit.
         query: The query that produced the hit.
         rank: 1-based position in the source's list for that query.
@@ -35,6 +50,14 @@ class SearchHit:
     year: int | None = None
     venue: str | None = None
     citation_count: int | None = None
+    pdf_url: str | None = None
+    open_access: bool | None = None
+    license: str | None = None
+    publication_type: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
+    publisher: str | None = None
     source: str = ""
     query: str = ""
     rank: int = 0
@@ -141,6 +164,17 @@ class RankedResult:
         year: Publication year, from the first occurrence that had it.
         venue: Venue, from the first occurrence that had it.
         citation_count: Highest citation count any source reported; not used for ranking.
+        pdf_url: The first free PDF in rank order, else arXiv's PDF when the
+            result has an arXiv id.
+        open_access: ``True`` when a source reports it free to read or a free
+            PDF is known, ``False`` when only ``False`` was reported, else ``None``.
+        license: Licence, from the first occurrence that had one.
+        publication_type: Type, from the first occurrence that had one; a
+            published type is preferred to ``preprint``.
+        volume: Volume, from the first occurrence that had it.
+        issue: Issue, from the first occurrence that had it.
+        pages: Pages, from the first occurrence that had them.
+        publisher: Publisher, from the first occurrence that had it.
         abstract: The longest whole abstract any source reported, or ``""``.
         bibtex: BibTeX entry, only when the search asked for one.
     """
@@ -162,6 +196,14 @@ class RankedResult:
     year: int | None = None
     venue: str | None = None
     citation_count: int | None = None
+    pdf_url: str | None = None
+    open_access: bool | None = None
+    license: str | None = None
+    publication_type: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
+    publisher: str | None = None
     abstract: str = ""
     bibtex: BibEntry | None = None
 

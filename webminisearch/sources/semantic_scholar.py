@@ -7,9 +7,28 @@ from webminisearch.config import SearchConfig
 from webminisearch.identity import normalize_arxiv_id, normalize_doi
 from webminisearch.models import SearchHit
 from webminisearch.sources.base import Source
-from webminisearch.text import abstract_fields, parse_count, parse_year, plain_text
+from webminisearch.text import (
+    abstract_fields, normalize_license, parse_count, parse_flag, parse_year, plain_text, scalar_text,
+)
 
-_FIELDS = "title,url,abstract,year,venue,authors,externalIds,citationCount"
+_FIELDS = (
+    "title,url,abstract,year,venue,authors,externalIds,citationCount,"
+    "openAccessPdf,isOpenAccess,publicationTypes,journal"
+)
+
+_TYPES = (
+    ("Conference", "conference-paper"), ("BookSection", "chapter"), ("Book", "book"),
+    ("JournalArticle", "article"), ("Review", "article"), ("MetaAnalysis", "article"),
+    ("CaseReport", "article"), ("ClinicalTrial", "article"), ("Study", "article"),
+    ("Editorial", "article"), ("LettersAndComments", "article"), ("Dataset", "dataset"),
+)
+"""Semantic Scholar's publication types, most specific first: a paper often lists
+``JournalArticle`` next to ``Conference``."""
+
+
+def _publication_type(types: object) -> str | None:
+    listed = set(types) if isinstance(types, list) else set()
+    return next((ours for theirs, ours in _TYPES if theirs in listed), None)
 
 
 def parse_semantic_scholar(data: Any) -> list[SearchHit]:
@@ -25,6 +44,13 @@ def parse_semantic_scholar(data: Any) -> list[SearchHit]:
     for paper in data.get("data") or []:
         external = paper.get("externalIds") or {}
         paper_id = paper.get("paperId", "")
+        pdf = paper.get("openAccessPdf") or {}
+        journal = paper.get("journal") or {}
+        if str(journal.get("name") or "").strip().lower() == "arxiv":
+            journal = {}  # its "volume" is the arXiv id: abs/2005.11401
+        # A closed paper comes with an empty URL and a disclaimer; its status says so too.
+        closed = str(pdf.get("status") or "").upper() == "CLOSED"
+        pdf_url = None if closed else (pdf.get("url") or "").strip() or None
         hits.append(SearchHit(
             title=plain_text(paper.get("title")),
             url=paper.get("url") or f"https://www.semanticscholar.org/paper/{paper_id}",
@@ -35,6 +61,12 @@ def parse_semantic_scholar(data: Any) -> list[SearchHit]:
             year=parse_year(paper.get("year")),
             venue=paper.get("venue") or None,
             citation_count=parse_count(paper.get("citationCount")),
+            pdf_url=pdf_url,
+            open_access=bool(pdf_url) or parse_flag(paper.get("isOpenAccess")),
+            license=normalize_license(pdf.get("license")),
+            publication_type=_publication_type(paper.get("publicationTypes")),
+            volume=scalar_text(journal.get("volume")),
+            pages=scalar_text(journal.get("pages")),
         ))
     return hits
 

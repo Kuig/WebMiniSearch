@@ -20,6 +20,20 @@ Wikidata is searched with the full-text search, which matches labels, aliases an
 
 ## Academic
 
+### PDFs and bibliographic details
+
+The scholarly sources report, in the same answer and at no extra request, a free PDF and the details a citation needs. Only PDFs anyone can read are kept; nothing is downloaded.
+
+| Source | PDF | Open access, licence | Type, volume, issue, pages, publisher |
+|---|---|---|---|
+| `arxiv` | always, `https://arxiv.org/pdf/<id>` | always open; no licence | `preprint` |
+| `semantic_scholar` | `openAccessPdf`, unless its status is `CLOSED` | `isOpenAccess`; the PDF's licence | `publicationTypes` (most specific first: a paper listing `Conference` and `JournalArticle` is a `conference-paper`), `journal` volume and pages; an `ArXiv` journal's volume is the arXiv id and is ignored |
+| `openalex` | `best_oa_location.pdf_url` | `open_access.is_oa`; the best open copy's licence | `type`, `biblio`, the host organisation of the primary venue as publisher |
+| `europe_pmc` | a `fullTextUrl` PDF with availability `OA` or `F` (free), Europe PMC's copy first; `S` (subscription) is skipped | `isOpenAccess`; `license` | `pubTypeList` (source `PPR` is a preprint), `journalInfo`, `pageInfo`, the publisher of a book or report |
+| `crossref` | none: its `link` PDFs are deposited for text mining and usually need a subscription | a Creative Commons licence URL, the published version's first; publishers' text-mining terms name none | `type`, `volume`, `issue`, `page`, `publisher` |
+
+After fusion, a result with an arXiv id and no reported PDF gets arXiv's. Licences are normalised to OpenAlex's form (`cc-by-nc-nd`), types to the list in [api.md](api.md). OpenAlex types older conference papers `article`; Crossref types some books `other`, which has no match.
+
 ### `europe_pmc`
 
 Europe PMC lists its matches newest first and searches full texts. Each query therefore makes two requests: the exact title phrase first, then every word in the title, abstract or author names (stop words dropped). The phrase hits lead the list, so a known paper comes first instead of sinking below this year's articles. Authors are given as first name and last name (`Charlie Dil`), not in Europe PMC's `Dil C` form.

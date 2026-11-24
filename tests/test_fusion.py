@@ -126,6 +126,42 @@ class FuseTest(unittest.TestCase):
         self.assertEqual((result.doi, result.arxiv_id), ("10.48550/arxiv.2005.11401", "2005.11401"))
         self.assertEqual(result.kinds, [])  # a list without a kind adds none
 
+    def test_pdf_comes_from_a_source_or_from_the_arxiv_id(self) -> None:
+        lists = [
+            ResultList("q", "a", [hit("https://x.org/p", doi="10.1234/p", source="a", query="q", rank=1)]),
+            ResultList("q", "b", [hit("https://y.org/p", doi="10.1234/p", pdf_url="https://y.org/p.pdf",
+                                      source="b", query="q", rank=2)]),
+        ]
+        result = fuse(lists, ["q"], ["a", "b"])[0]
+        self.assertEqual((result.pdf_url, result.open_access), ("https://y.org/p.pdf", True))
+        derived = fuse([ResultList("q", "a", [hit("https://s2.org/p", arxiv_id="2005.11401", open_access=False,
+                                                  source="a", query="q", rank=1)])], ["q"], ["a"])[0]
+        self.assertEqual((derived.pdf_url, derived.open_access), ("https://arxiv.org/pdf/2005.11401", True))
+
+    def test_open_access_is_false_only_when_reported_so(self) -> None:
+        def merged(*flags: bool | None) -> bool | None:
+            lists = [ResultList("q", f"s{i}", [hit("https://x.org/p", doi="10.1234/p", open_access=flag,
+                                                   source=f"s{i}", query="q", rank=1)])
+                     for i, flag in enumerate(flags)]
+            return fuse(lists, ["q"], [f"s{i}" for i in range(len(flags))])[0].open_access
+
+        self.assertIs(merged(None, False), False)
+        self.assertIs(merged(False, True), True)
+        self.assertIsNone(merged(None, None))
+
+    def test_published_type_beats_preprint_and_bibliography_comes_from_the_first(self) -> None:
+        lists = [
+            ResultList("q", "arxiv", [hit("https://arxiv.org/abs/2005.11401", arxiv_id="2005.11401",
+                                          publication_type="preprint", source="arxiv", query="q", rank=1)]),
+            ResultList("q", "openalex", [hit("https://doi.org/10.1/x", doi="10.1/x", arxiv_id="2005.11401",
+                                             publication_type="conference-paper", pages="1-9", publisher="ACM",
+                                             license="cc-by", source="openalex", query="q", rank=2)]),
+        ]
+        result = fuse(lists, ["q"], ["arxiv", "openalex"])[0]
+        self.assertEqual(result.publication_type, "conference-paper")
+        self.assertEqual((result.pages, result.publisher, result.license), ("1-9", "ACM", "cc-by"))
+        self.assertIsNone(result.volume)
+
     def test_empty_lists(self) -> None:
         self.assertEqual(fuse([ResultList("q", "a", [])], ["q"], ["a"]), [])
 

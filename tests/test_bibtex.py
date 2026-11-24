@@ -155,6 +155,26 @@ class FallbackEntryTest(unittest.TestCase):
         published = metadata_entry(academic("https://x.org", arxiv_id="2005.11401", venue="NeurIPS"))
         self.assertEqual((published.fields["eprint"], published.fields.get("howpublished")), ("2005.11401", None))
 
+    def test_metadata_entry_follows_the_publication_type(self) -> None:
+        paper = metadata_entry(academic("https://doi.org/10.1/x", "RAG", publication_type="conference-paper",
+                                        venue="NeurIPS", publisher="Curran", pages="9459-9474", volume="33"))
+        self.assertEqual(paper.entry_type, "inproceedings")
+        self.assertEqual((paper.fields["booktitle"], paper.fields["publisher"]), ("NeurIPS", "Curran"))
+        self.assertEqual((paper.fields["volume"], paper.fields["pages"]), ("33", "9459--9474"))
+        article = metadata_entry(academic("https://x.org", venue="TOIS", volume="44", issue="2", pages="1-52",
+                                          publication_type="article"))
+        self.assertEqual((article.entry_type, article.fields["journal"], article.fields["number"]),
+                         ("article", "TOIS", "2"))
+        book = metadata_entry(academic("https://x.org", publication_type="book", publisher="Packt"))
+        self.assertEqual((book.entry_type, book.fields["publisher"]), ("book", "Packt"))
+        # A paper type without a venue, or with arXiv as venue, stays an arXiv misc.
+        arxiv = metadata_entry(academic("https://x.org", publication_type="article", venue="arXiv.org",
+                                        arxiv_id="2312.10997"))
+        self.assertEqual((arxiv.entry_type, arxiv.fields["howpublished"]), ("misc", "arXiv preprint arXiv:2312.10997"))
+        self.assertNotIn("journal", arxiv.fields)
+        server = metadata_entry(academic("https://x.org", publication_type="preprint", venue="Preprints.org"))
+        self.assertEqual((server.entry_type, server.fields["howpublished"]), ("misc", "Preprints.org"))
+
     def test_web_entry(self) -> None:
         page = web_entry(result("https://www.example.org/page", "Example page"), ACCESSED)
         self.assertEqual(page.fields, {"title": "Example page", "howpublished": "example.org",

@@ -263,12 +263,43 @@ def csl_to_entry(csl: dict) -> BibDraft:
     return BibDraft.of(entry_type, fields, "doi")
 
 
+_PUBLICATION_TYPES = {
+    "article": "article", "conference-paper": "inproceedings", "chapter": "incollection",
+    "book": "book", "report": "techreport", "thesis": "phdthesis",
+}
+"""Our publication types (``models.PUBLICATION_TYPES``) and their BibTeX type; the others have none."""
+
+_CONTAINED_TYPES = frozenset({"article", "inproceedings", "incollection"})
+"""BibTeX types that name their journal or proceedings, so they need a venue."""
+
+_ARXIV_VENUE_RE = re.compile(r"^arxiv(?:\.org)?$", re.IGNORECASE)
+
+
+def _metadata_type(result: RankedResult, venue: str, arxiv_id: str | None) -> str | None:
+    """Pick the BibTeX type of a metadata entry, or ``None`` for a ``misc``.
+
+    The sources' publication type decides, when its BibTeX type has what it
+    needs: an article, paper or chapter needs a venue. Without a type a
+    venue still makes an ``article``, as for an arXiv paper with a journal
+    reference; a preprint elsewhere (a preprint server named as venue) stays
+    a ``misc``.
+    """
+    entry_type = _PUBLICATION_TYPES.get(result.publication_type or "")
+    if entry_type in _CONTAINED_TYPES and not venue:
+        entry_type = None
+    if entry_type is None and venue and (result.publication_type != "preprint" or arxiv_id):
+        entry_type = "article"
+    return entry_type
+
+
 def metadata_entry(result: RankedResult) -> BibDraft:
     """Build an entry from the metadata the scholarly sources reported.
 
-    A result with a venue other than arXiv becomes an ``article`` (a
-    conference cannot be told from a journal here); an arXiv preprint a
-    ``misc`` with its eprint; anything else a ``misc``.
+    The type comes from the result's publication type (see
+    :func:`_metadata_type`); arXiv as a venue does not count, so an arXiv
+    preprint becomes a ``misc`` with its eprint. Venue and publisher go
+    where the type wants them, as for a DOI record, followed by volume,
+    number and pages.
 
     Args:
         result: A fused result.
@@ -278,10 +309,13 @@ def metadata_entry(result: RankedResult) -> BibDraft:
     """
     arxiv_id = normalize_arxiv_id(result.arxiv_id) or arxiv_id_from_doi(result.doi)
     venue = (result.venue or "").strip()
+    if _ARXIV_VENUE_RE.match(venue):
+        venue = ""
+    publisher = (result.publisher or "").strip()
     fields: dict[str, Any] = {"author": _source_authors(result), "title": result.title}
-    if venue and venue.lower() != "arxiv":
-        entry_type = "article"
-        fields["journal"] = venue
+    entry_type = _metadata_type(result, venue, arxiv_id)
+    if entry_type:
+        fields.update(_VENUE_FIELDS[entry_type]({}, venue, publisher, result.title))
         if arxiv_id:
             fields.update(_eprint_fields(arxiv_id))
     elif arxiv_id:
@@ -289,7 +323,14 @@ def metadata_entry(result: RankedResult) -> BibDraft:
         fields.update(_arxiv_fields(arxiv_id))
     else:
         entry_type = "misc"
-    fields.update(year=str(result.year) if result.year else "", doi=normalize_doi(result.doi) or "")
+        fields.update(_misc_venue({}, venue, publisher, result.title))
+    fields.update(
+        volume=result.volume or "",
+        number=result.issue or "",
+        pages=_PAGE_RANGE_RE.sub("--", result.pages or ""),
+        year=str(result.year) if result.year else "",
+        doi=normalize_doi(result.doi) or "",
+    )
     if result.url and not doi_from_url(result.url):
         fields["url"] = result.url
     return BibDraft.of(entry_type, fields, "metadata")

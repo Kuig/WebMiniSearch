@@ -216,6 +216,93 @@ def parse_count(value: Any) -> int | None:
     return None
 
 
+def parse_flag(value: Any) -> bool | None:
+    """Read a yes/no flag given as a bool or as ``Y``/``N`` (Europe PMC).
+
+    Args:
+        value: A bool, or a string such as ``Y``, ``N``, ``true``, ``false``.
+
+    Returns:
+        The flag, or ``None`` when the source gave none.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return {"y": True, "yes": True, "true": True, "n": False, "no": False, "false": False}.get(
+            value.strip().lower())
+    return None
+
+
+def scalar_text(value: Any) -> str | None:
+    """Read a short bibliographic value, such as a volume, given as text or a number.
+
+    Args:
+        value: A string or an int.
+
+    Returns:
+        The value as single-line text, or ``None`` when it is empty or of another type.
+    """
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    return (plain_text(value) or None) if isinstance(value, str) else None
+
+
+def page_range(first: Any, last: Any = None) -> str | None:
+    """Join a first and a last page into ``45-67``.
+
+    Args:
+        first: The first page, as text or a number.
+        last: The last page, when known.
+
+    Returns:
+        ``first-last``, ``first`` alone when the last page is missing or the
+        same, or ``None`` without a first page.
+    """
+    start, end = scalar_text(first), scalar_text(last)
+    if not start:
+        return None
+    return f"{start}-{end}" if end and end != start else start
+
+
+_CC_URL_RE = re.compile(r"creativecommons\.org/(?:licenses/([a-z-]+)|publicdomain/(zero|mark))", re.IGNORECASE)
+_CC_PARTS_RE = re.compile(r"by|nc|nd|sa")
+
+
+def normalize_license(value: Any) -> str | None:
+    """Reduce a licence to OpenAlex's form, such as ``cc-by-nc-nd``.
+
+    Sources spell licences differently: ``CCBYNC`` (Semantic Scholar),
+    ``cc by`` (Europe PMC), ``cc-by`` (OpenAlex), a Creative Commons URL
+    (Crossref). Other names, such as ``publisher-specific-oa``, are kept in
+    lowercase with hyphens.
+
+    Args:
+        value: The licence as the source reported it.
+
+    Returns:
+        The normalised licence, or ``None`` for an empty value or a URL that
+        is not a Creative Commons licence (a publisher's terms of use).
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip().lower()
+    if "://" in text or text.startswith("www."):
+        match = _CC_URL_RE.search(text)
+        if not match:
+            return None
+        if match.group(2):
+            return "cc0" if match.group(2) == "zero" else "public-domain"
+        text = "cc-" + match.group(1)
+    compact = re.sub(r"[\s_-]+", "", text)
+    if compact in ("cc0", "cczero"):
+        return "cc0"
+    if compact.startswith("cc") and len(compact) > 2:
+        parts = _CC_PARTS_RE.findall(compact[2:])
+        if "".join(parts) == compact[2:]:
+            return "cc-" + "-".join(parts)
+    return re.sub(r"[\s_]+", "-", text)
+
+
 _CSL_DATE_KEYS = ("issued", "published-print", "published-online", "published")
 
 

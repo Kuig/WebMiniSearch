@@ -8,6 +8,7 @@ from webminisearch.identity import (
     arxiv_doi,
     arxiv_id_from_doi,
     arxiv_id_from_url,
+    arxiv_pdf_url,
     doi_from_path,
     doi_from_url,
     hit_identifiers,
@@ -67,6 +68,8 @@ class DoiAndArxivTest(unittest.TestCase):
         self.assertEqual(arxiv_id_from_url("https://arxiv.org/pdf/2005.11401v2.pdf"), "2005.11401")
         self.assertEqual(arxiv_id_from_url("http://arxiv.org/abs/2005.11401"), "2005.11401")
         self.assertIsNone(arxiv_id_from_url("https://arxiv.org/list/cs.CL/recent"))
+        self.assertEqual(arxiv_pdf_url("2005.11401v3"), "https://arxiv.org/pdf/2005.11401")
+        self.assertIsNone(arxiv_pdf_url(None))
 
 
 class HitIdentifiersTest(unittest.TestCase):
