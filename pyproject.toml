@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "webminisearch"
-version = "0.1.0"
+version = "0.1.1"
 description = "WebMiniSearch: minimal multi-source search (web, encyclopedias, scholarly indexes, developer sites, standards and CVE records) with per-list and fused global ranking."
 readme = "README.md"
 license = "MIT"
