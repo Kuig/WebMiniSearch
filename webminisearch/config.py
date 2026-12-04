@@ -183,7 +183,7 @@ class SearchConfig:
     duckduckgo_safesearch: str = "moderate"
     wikimedia_language: str = "en"
     stackexchange_site: str = "stackoverflow"
-    google_ai_model: str = "gemini-3.5-flash"
+    google_ai_model: str = "gemini-3.6-flash"
     google_ai_timeout: int = 60
     semantic_scholar_api_key: str | None = _secret("SEMANTIC_SCHOLAR_API_KEY")
     openalex_api_key: str | None = _secret("OPENALEX_API_KEY")

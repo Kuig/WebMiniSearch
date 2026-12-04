@@ -60,7 +60,7 @@ def _sidebar_config(base: SearchConfig, infos: list[SourceInfo]) -> SearchConfig
     )
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner="Listing the Gemini models...", show_time=True)
 def _google_models() -> tuple[list[str], str | None]:
     """List the Gemini models once per hour; a failure is cached too, as its message.
 

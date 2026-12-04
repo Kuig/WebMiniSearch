@@ -19,7 +19,7 @@ Not versioned: copy `config.json.example` to start, or save the settings from th
     "duckduckgo_safesearch": "moderate",
     "wikimedia_language": "en",
     "stackexchange_site": "stackoverflow",
-    "google_ai_model": "gemini-3.5-flash",
+    "google_ai_model": "gemini-3.6-flash",
     "google_ai_timeout": 60
 }
 ```
